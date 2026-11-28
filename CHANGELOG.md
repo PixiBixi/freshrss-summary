@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.12.48](https://github.com/PixiBixi/freshrss-summary/compare/1be7f5d1abeb2049c705f0063aba0740a00916f0..v1.12.48) - 2026-11-28
+#### Bug Fixes
+- (**deps**) update dependency uvicorn to v0.55.0 (#150) - ([1be7f5d](https://github.com/PixiBixi/freshrss-summary/commit/1be7f5d1abeb2049c705f0063aba0740a00916f0)) - renovate[bot]
+
+- - -
+
 ## [v1.12.47](https://github.com/PixiBixi/freshrss-summary/compare/fe3ed4e9730033e02a080c30e59534a70a5a1c1e..v1.12.47) - 2026-11-27
 #### Bug Fixes
 - (**deps**) update dependency httpx to v0.29.0 (#149) - ([fe3ed4e](https://github.com/PixiBixi/freshrss-summary/commit/fe3ed4e9730033e02a080c30e59534a70a5a1c1e)) - renovate[bot]
