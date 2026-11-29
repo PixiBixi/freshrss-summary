@@ -8,6 +8,7 @@ Supported backends (set DATABASE_URL env var or database.url in config.yaml):
 
 from __future__ import annotations
 
+import html
 import json
 import logging
 import secrets
@@ -24,6 +25,7 @@ from sqlalchemy import (
     Select,
     Table,
     Text,
+    bindparam,
     delete,
     event,
     insert,
@@ -32,6 +34,8 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+
+from scorer import to_plain_text
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncConnection
@@ -155,6 +159,70 @@ async def _run_migrations(conn: AsyncConnection) -> None:
             # else: column already exists - expected on every run after first
 
 
+PLAIN_TEXT_MIGRATION_KEY = "migration_content_plain_text"
+
+
+async def _migrate_content_to_plain_text() -> None:
+    """
+    One-shot rewrite of stored articles to plain text (content, summary, title).
+
+    Older releases stored raw HTML, several times the size of the text actually
+    scored. Chunked by id with one transaction per chunk so the write lock is
+    never held for long; rerunning after a crash is safe since to_plain_text is
+    idempotent. Space is only given back by `cli.py vacuum`, never run here: it
+    locks the whole DB for minutes.
+    """
+    if await get_meta(PLAIN_TEXT_MIGRATION_KEY, "") != "":
+        return
+    t = articles_table
+    stmt = (
+        update(t)
+        .where(t.c.id == bindparam("b_id"))
+        .values(
+            content=bindparam("b_content"),
+            summary=bindparam("b_summary"),
+            title=bindparam("b_title"),
+        )
+    )
+    last_id = ""
+    total = 0
+    t0 = time.perf_counter()
+    while True:
+        async with get_engine().begin() as conn:
+            rows = (
+                await conn.execute(
+                    select(t.c.id, t.c.title, t.c.summary, t.c.content)
+                    .where(t.c.id > last_id)
+                    .order_by(t.c.id)
+                    .limit(DB_CHUNK_SIZE)
+                )
+            ).all()
+            if not rows:
+                await _set_meta(conn, PLAIN_TEXT_MIGRATION_KEY, str(int(time.time())))
+                break
+            params = []
+            for id_, title, summary, content in rows:
+                plain = to_plain_text(content or "")
+                params.append(
+                    {
+                        "b_id": id_,
+                        "b_content": plain,
+                        "b_summary": plain[:400] if plain else to_plain_text(summary or ""),
+                        "b_title": html.unescape(title or ""),
+                    }
+                )
+            await conn.execute(stmt, params)
+        last_id = rows[-1][0]
+        total += len(rows)
+    if total:
+        logger.info(
+            "DB migrated: %d article(s) rewritten to plain text in %.1fs"
+            " - run `cli.py vacuum` to reclaim the space",
+            total,
+            time.perf_counter() - t0,
+        )
+
+
 def _sqlite_pragmas(dbapi_conn: Any, _record: Any) -> None:
     """
     Per-connection SQLite tuning: WAL lets readers run during a refresh or rescore
@@ -186,6 +254,7 @@ async def init_db(url: str = DEFAULT_DB_URL) -> None:
         await conn.run_sync(metadata.create_all)
         await _run_migrations(conn)
         await _seed_seen_ids(conn)
+    await _migrate_content_to_plain_text()
 
     safe_url = url.split("@")[-1] if "@" in url else url
     logger.info("DB ready: %s", safe_url)
@@ -208,7 +277,8 @@ def _article_to_row(a: dict[str, Any], now: int) -> dict[str, Any]:
         "matched_keywords": json.dumps(a["matched_keywords"]),
         "top_topic": a.get("top_topic"),
         "summary": a["summary"],
-        "content": a.get("_content", a["summary"]),
+        # Plain text only: no-op for scorer output (idempotent), strips any raw HTML.
+        "content": to_plain_text(a.get("_content", a["summary"]) or ""),
         "fetched_at": now,
     }
 

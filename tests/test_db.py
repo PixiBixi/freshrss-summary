@@ -443,3 +443,72 @@ class TestSqlitePragmas:
         assert journal == "wal"
         assert sync == 1  # NORMAL
         assert busy == 5000
+
+
+class TestPlainTextMigration:
+    async def test_rewrites_html_rows_once(self, tmp_path):
+        from sqlalchemy import delete, insert, select
+
+        import db as db_module
+        from scorer import to_plain_text
+
+        url = f"sqlite+aiosqlite:///{tmp_path / 'm.db'}"
+        await db_module.init_db(url)
+        t = db_module.articles_table
+        raw = "<p>GKE &amp; Argo&nbsp;CD</p>\n\n<p>" + "<b>site</b> reliability " * 50 + "</p>"
+        try:
+            async with db_module.get_engine().begin() as conn:
+                # Rows written by a previous release: raw HTML, escaped title.
+                await conn.execute(
+                    insert(t),
+                    [
+                        {
+                            "id": f"a{i}",
+                            "title": "AT&amp;T",
+                            "summary": "<p>GKE &amp;</p>",
+                            "content": raw,
+                            "fetched_at": 1,
+                            "read_at": 5 if i % 2 else None,
+                        }
+                        for i in range(1200)  # several migration chunks
+                    ]
+                    + [
+                        {
+                            "id": "empty",
+                            "title": "e",
+                            "summary": "s &amp; t",
+                            "content": None,
+                            "fetched_at": 1,
+                            "read_at": None,
+                        }
+                    ],
+                )
+                await conn.execute(
+                    delete(db_module.meta_table).where(
+                        db_module.meta_table.c.key == db_module.PLAIN_TEXT_MIGRATION_KEY
+                    )
+                )
+            await db_module.get_engine().dispose()
+            await db_module.init_db(url)
+
+            async with db_module.get_engine().connect() as conn:
+                rows = {r["id"]: r for r in (await conn.execute(select(t))).mappings().all()}
+            plain = to_plain_text(raw)
+            assert rows["a0"]["content"] == plain
+            assert rows["a0"]["summary"] == plain[:400]
+            assert rows["a0"]["title"] == "AT&T"
+            assert all(r["content"] == plain for k, r in rows.items() if k != "empty")
+            assert rows["empty"]["summary"] == "s & t"
+            assert await get_meta(db_module.PLAIN_TEXT_MIGRATION_KEY, "") != ""
+
+            # Marked done: a second start must not touch rows again.
+            async with db_module.get_engine().begin() as conn:
+                await conn.execute(t.update().where(t.c.id == "a0").values(title="&amp;"))
+            await db_module.get_engine().dispose()
+            await db_module.init_db(url)
+            async with db_module.get_engine().connect() as conn:
+                title = (await conn.execute(select(t.c.title).where(t.c.id == "a0"))).scalar()
+            assert title == "&amp;"
+        finally:
+            await db_module.get_engine().dispose()
+            db_module.set_engine_for_testing(None)
