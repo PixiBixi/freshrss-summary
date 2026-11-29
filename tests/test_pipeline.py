@@ -275,3 +275,15 @@ class TestIncrementalSeenIds:
 
         assert sum(len(f) for f in fetched[:1]) == 3, "first refresh fetches everything"
         assert fetched[1:] == [], "second refresh fetches nothing - not even the low scorers"
+
+    def test_unread_id_cap_comes_from_config(self):
+        client = self._fake_client(set(), [])
+        cfg = {**_MINIMAL_CFG, "fetch": {"max_unread_ids": 123}}
+        with patch("pipeline.FreshRSSClient", return_value=client):
+            list(fetch_and_score_incremental_iter(cfg, _TOPICS, set()))
+        client.fetch_unread_ids.assert_called_once_with(max_items=123)
+
+        client = self._fake_client(set(), [])
+        with patch("pipeline.FreshRSSClient", return_value=client):
+            list(fetch_and_score_incremental_iter(_MINIMAL_CFG, _TOPICS, set()))
+        client.fetch_unread_ids.assert_called_once_with(max_items=50_000)

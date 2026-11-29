@@ -243,6 +243,42 @@ class TestFetchUnread:
         assert mock_get.call_count == 3
 
 
+# ── fetch_unread_ids ──────────────────────────────────────────────────────────
+
+
+def _ids_page(start: int, n: int, continuation: str | None) -> MagicMock:
+    data = {"itemRefs": [{"id": str(i)} for i in range(start, start + n)]}
+    if continuation:
+        data["continuation"] = continuation
+    return mock_response(json_data=data)
+
+
+class TestFetchUnreadIds:
+    def test_warns_when_the_cap_cuts_the_list(self, caplog):
+        client = make_client()
+        client._auth_token = "tok"
+        pages = [_ids_page(0, 3, "c1"), _ids_page(3, 2, "c2")]
+        with (
+            patch.object(client._client, "get", side_effect=pages) as get,
+            caplog.at_level("WARNING", logger="freshrss_client"),
+        ):
+            ids = client.fetch_unread_ids(max_items=5)
+        assert len(ids) == 5
+        assert get.call_args.kwargs["params"]["n"] == 2  # never asks past the cap
+        assert any("max_unread_ids" in r.message for r in caplog.records)
+
+    def test_no_warning_when_everything_fits(self, caplog):
+        client = make_client()
+        client._auth_token = "tok"
+        with (
+            patch.object(client._client, "get", return_value=_ids_page(0, 5, None)),
+            caplog.at_level("WARNING", logger="freshrss_client"),
+        ):
+            ids = client.fetch_unread_ids(max_items=5)
+        assert len(ids) == 5
+        assert not [r for r in caplog.records if r.levelname == "WARNING"]
+
+
 # ── mark_as_read ──────────────────────────────────────────────────────────────
 
 

@@ -161,6 +161,14 @@ class FreshRSSClient:
             if not continuation:
                 break
 
+        if continuation and len(all_ids) >= max_items:
+            # The refresh diffs against this set: unread IDs past the cap look gone
+            # upstream and their articles get marked read locally.
+            logger.warning(
+                "fetch_unread_ids: stopped at the cap of %d unread IDs, FreshRSS has more."
+                " Raise fetch.max_unread_ids (FETCH_MAX_UNREAD_IDS) or read some backlog",
+                max_items,
+            )
         logger.info("fetch_unread_ids: %d unread articles in FreshRSS", len(all_ids))
         return all_ids
 

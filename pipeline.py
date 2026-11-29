@@ -114,9 +114,12 @@ def fetch_and_score_incremental_iter(
     title_weight = int(scoring_cfg.get("title_weight", 3))
     min_score = float(scoring_cfg.get("min_score", 1.0))
     chunk_size = int(cfg.get("fetch", {}).get("batch_size", 250))
+    # IDs past the cap look removed upstream (marked read locally): see the warning
+    # logged by fetch_unread_ids when it is hit.
+    max_unread_ids = int(cfg.get("fetch", {}).get("max_unread_ids", 50_000))
 
     with FreshRSSClient(fr_cfg["url"], fr_cfg["username"], fr_cfg["api_password"]) as client:
-        freshrss_ids = client.fetch_unread_ids()
+        freshrss_ids = client.fetch_unread_ids(max_items=max_unread_ids)
         total_fetched = len(freshrss_ids)
         new_ids = list(freshrss_ids - seen_ids)
         removed_ids = seen_ids - freshrss_ids

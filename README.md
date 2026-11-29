@@ -146,6 +146,7 @@ server:
 fetch:
   batch_size: 1000    # articles per FreshRSS API call
   max_batches: 10     # max 10,000 unread articles fetched
+  max_unread_ids: 50000  # cap on unread IDs listed per refresh; IDs past it are treated as read (WARNING logged)
 
 scoring:
   title_weight: 3     # a title match counts 3x more than body
@@ -175,6 +176,7 @@ Topics and keywords are seeded from `config.yaml` on first startup, then edited 
 | `ADMIN_PASSWORD` | *(reset/init admin password)* |
 | `SECRET_KEY` | `auth.secret_key` |
 | `REFRESH_INTERVAL_MINUTES` | `scheduler.interval_minutes` |
+| `FETCH_MAX_UNREAD_IDS` | `fetch.max_unread_ids` (default `50000`) |
 | `TELEGRAM_BOT_TOKEN` | `telegram.bot_token` |
 | `TELEGRAM_CHAT_ID` | `telegram.chat_id` |
 | `TELEGRAM_WEBHOOK_SECRET` | `telegram.webhook_secret` |

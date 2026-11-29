@@ -15,9 +15,19 @@ _EXAMPLE = Path(__file__).parent.parent / "config.example.yaml"
 def config_path(monkeypatch, tmp_path):
     path = tmp_path / "config.yaml"
     monkeypatch.setattr(config_module, "CONFIG_PATH", path)
-    for var in ("DATABASE_URL", "SESSION_HTTPS_ONLY", "TELEGRAM_BOT_TOKEN"):
+    for var in ("DATABASE_URL", "SESSION_HTTPS_ONLY", "TELEGRAM_BOT_TOKEN", "FETCH_MAX_UNREAD_IDS"):
         monkeypatch.delenv(var, raising=False)
     return path
+
+
+def test_max_unread_ids_env_override(config_path, monkeypatch):
+    config_path.write_text(
+        "freshrss:\n  url: http://x\n  username: u\n  api_password: p\n"
+        "fetch:\n  max_unread_ids: 1000\n"
+    )
+    assert load_config()["fetch"]["max_unread_ids"] == 1000
+    monkeypatch.setenv("FETCH_MAX_UNREAD_IDS", "80000")
+    assert load_config()["fetch"]["max_unread_ids"] == 80_000
 
 
 def test_example_config_loads(config_path):

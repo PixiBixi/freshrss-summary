@@ -46,6 +46,11 @@ class _AuthConfig(TypedDict, total=False):
     admin_password: str
 
 
+class _FetchSection(TypedDict, total=False):
+    batch_size: int
+    max_unread_ids: int
+
+
 class _ScoringSection(TypedDict, total=False):
     feed_weights: dict[str, float]
 
@@ -60,6 +65,7 @@ class ConfigDict(TypedDict, total=False):
     telegram: _TelegramSection
     auth: _AuthConfig
     scoring: _ScoringSection
+    fetch: _FetchSection
 
 
 def _read_yaml() -> dict[str, Any]:
@@ -113,6 +119,7 @@ def load_config() -> ConfigDict:
       SERVER_HOST            → server.host
       SERVER_PORT            → server.port
       REFRESH_INTERVAL_MINUTES → scheduler.interval_minutes
+      FETCH_MAX_UNREAD_IDS   → fetch.max_unread_ids
       DATABASE_URL           → database.url
       TELEGRAM_BOT_TOKEN     → telegram.bot_token
       TELEGRAM_CHAT_ID       → telegram.chat_id
@@ -149,6 +156,10 @@ def load_config() -> ConfigDict:
         srv["public_url"] = v
     if v := os.environ.get("SESSION_HTTPS_ONLY"):
         srv["https_only"] = v.strip().lower() in ("1", "true", "yes", "on")
+
+    fetch = cfg.setdefault("fetch", {})
+    if v := os.environ.get("FETCH_MAX_UNREAD_IDS"):
+        fetch["max_unread_ids"] = int(v)
 
     sched = cfg.setdefault("scheduler", {})
     if v := os.environ.get("REFRESH_INTERVAL_MINUTES"):
