@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.1](https://github.com/PixiBixi/freshrss-summary/compare/445ffa960ad08060d789ebbddc0ffaee1a99b9ea..v1.13.1) - 2026-11-29
+#### Miscellaneous Chores
+- (**ci**) require Conventional Commits PR titles (#156) - ([445ffa9](https://github.com/PixiBixi/freshrss-summary/commit/445ffa960ad08060d789ebbddc0ffaee1a99b9ea)) - Jérémy
+
+- - -
+
 ## [v1.12.49](https://github.com/PixiBixi/freshrss-summary/compare/15da5a5405b2998c7aabea68bf9336ce41df23dd..v1.12.49) - 2026-11-29
 #### Miscellaneous Chores
 - (**deps**) update j178/prek-action action to v3.1.2 (#151) - ([15da5a5](https://github.com/PixiBixi/freshrss-summary/commit/15da5a5405b2998c7aabea68bf9336ce41df23dd)) - renovate[bot]
