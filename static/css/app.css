@@ -350,6 +350,8 @@ svg.i { width: 16px; height: 16px; flex: none; }
   .bar h1 { margin-right: auto; }
   .bar .search { flex-basis: 100%; max-width: none; order: 5; }
   .bar .search kbd { display: none; }
+  .feeds .ftool { flex-wrap: wrap; }
+  .feeds .ftool .search { flex-basis: 100%; max-width: none; }
   .pop { right: 16px; }
   .sum { padding: 8px 16px; gap: 12px; }
   .sum .meta { margin-left: 0; white-space: normal; }

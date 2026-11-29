@@ -143,23 +143,39 @@ function visibleList() { return _view.list.slice(0, state.shown); }
 
 function currentArticle() { const l = visibleList(); return l[Math.min(state.sel, l.length - 1)] || null; }
 
-function topicCounts() {
+// One pass over the articles feeds the topic and nav counters; memoized on what they read.
+let _cnt = null, _cntVer = 0;
+
+// Call after mutating an article field the counters read (`bookmarked`, `_read`).
+function bumpCounts() { _cntVer++; }
+
+function _counts() {
+  const sig = `${state.articles.length}|${_markedIds.size}|${state.keep.size}|${state.snoozes.size}|${_cntVer}`;
+  if (_cnt && _cnt.arts === state.articles && _cnt.tops === state.allTopics && _cnt.sig === sig) return _cnt;
   const m = new Map();
   for (const name of state.allTopics) m.set(name, 0);
+  const nav = { triage: 0, bm: 0, read: 0 };
   for (const a of state.articles) {
-    if (!inView(a, 'triage') || state.keep.has(a.id)) continue;
-    for (const k of Object.keys(a.matched_topics || {})) m.set(k, (m.get(k) || 0) + 1);
+    const kept = state.keep.has(a.id), acked = isAcked(a);
+    if ((!acked || kept) && !state.snoozes.has(a.id)) {
+      nav.triage++;
+      if (!kept) for (const k of Object.keys(a.matched_topics || {})) m.set(k, (m.get(k) || 0) + 1);
+    }
+    if (a.bookmarked) nav.bm++;
+    if (acked && !kept) nav.read++;
   }
-  return [...m.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]));
+  nav.triage -= [...state.keep].filter(id => !state.snoozes.has(id)).length;
+  const topics = [...m.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]));
+  return (_cnt = { arts: state.articles, tops: state.allTopics, sig, topics, nav });
 }
+
+function topicCounts() { return _counts().topics; }
 
 function navCount(v) {
   if (!state.everLoaded) return '';
   if (v === 'sn') return state.snoozes.size;
   if (v === 'read' && state.view !== 'read') return '';
-  let n = 0;
-  for (const a of state.articles) if (inView(a, v)) n++;
-  return v === 'triage' ? n - [...state.keep].filter(id => !state.snoozes.has(id)).length : n;
+  return _counts().nav[v];
 }
 
 const VIEW_LABEL = { triage: 'nav.triage', bm: 'nav.bookmarks', sn: 'nav.snoozed', read: 'nav.read' };
@@ -350,10 +366,14 @@ function _listBody(sel) {
     }
     h += _row(a, i, sel);
   });
-  h += l.length > state.shown
-    ? `<div class="more"><button type="button" class="btn" data-cmd="more">${esc(t('btn.loadMore'))} <span class="kbd">${esc(t('btn.remaining', { n: l.length - state.shown }))}</span></button></div>`
+  return h + _moreHtml();
+}
+
+function _moreHtml() {
+  const left = _view.list.length - state.shown;
+  return left > 0
+    ? `<div class="more"><button type="button" class="btn" data-cmd="more">${esc(t('btn.loadMore'))} <span class="kbd">${esc(t('btn.remaining', { n: left }))}</span></button></div>`
     : '<div class="more"></div>';
-  return h;
 }
 
 function renderList() {
@@ -375,9 +395,70 @@ function _observeMore(el) {
   _moreObserver = new IntersectionObserver((entries) => {
     if (!entries.some(e => e.isIntersecting)) return;
     _moreObserver.disconnect();
-    state.shown += PAGE_SIZE; renderMain();
+    loadMore();
   }, { root: el, rootMargin: '0px 0px 400px 0px' });
   _moreObserver.observe(btn);
+}
+
+// ── Targeted updates (no full render) ──────────────────────────────────
+// Day headers carry per-day counts: with the age sort these fall back to renderList.
+function _rowIds(el) { return [...el.querySelectorAll('.row[data-id]:not(.skel)')].map(r => r.dataset.id); }
+
+function _syncMore(el) {
+  el.querySelector('.more')?.remove();
+  el.insertAdjacentHTML('beforeend', _moreHtml());
+  _observeMore(el);
+}
+
+// Appends the rows between what the DOM holds and what `state.shown` asks for.
+function _appendRows(el) {
+  const vis = visibleList(), have = el.querySelectorAll('.row[data-id]').length;
+  if (state.sortKey === 'age' || !have || have > vis.length) { renderList(); return; }
+  const sel = currentArticle();
+  let h = '';
+  for (let i = have; i < vis.length; i++) h += _row(vis[i], i, sel);
+  el.querySelector('.more')?.insertAdjacentHTML('beforebegin', h);
+  _syncMore(el);
+}
+
+function loadMore() {
+  state.shown += PAGE_SIZE;
+  _appendRows(byId('list'));
+  renderToolbar(); renderSummary();
+  if (_panelVisible()) renderPanel();
+}
+
+// Moves the selection highlight between two rows.
+function setSelection(i) {
+  state.sel = i;
+  const cur = currentArticle(), next = cur && rowEl(cur.id);
+  const prev = document.querySelector('.row[aria-selected="true"]');
+  if (prev && prev !== next) prev.setAttribute('aria-selected', 'false');
+  next?.setAttribute('aria-selected', 'true');
+}
+
+// Refreshes one article row in place (bookmark toggle).
+function updateRow(id) {
+  const r = rowEl(id), a = state.articles.find(x => x.id === id);
+  if (!r || !a) return false;
+  r.outerHTML = _row(a, +r.dataset.i, currentArticle());
+  return true;
+}
+
+// Rows left or joined the view (ack, unack): drop the gone ones, append the ones
+// that slid into the window, then refresh the cheap counters around the list.
+function patchView() {
+  const el = byId('list');
+  recompute();
+  const vis = visibleList(), want = new Set(vis.map(a => a.id));
+  const ids = _rowIds(el), keep = ids.filter(id => want.has(id));
+  const stable = state.sortKey !== 'age' && state.everLoaded && vis.length && keep.every((id, i) => id === vis[i].id);
+  if (!stable) { render(); return; }
+  for (const id of ids) if (!want.has(id)) rowEl(id)?.remove();
+  el.querySelectorAll('.row[data-id]').forEach((r, i) => { r.dataset.i = i; });
+  if (keep.length < vis.length) _appendRows(el); else _syncMore(el);
+  setSelection(state.sel);
+  renderSidebar(); renderToolbar(); renderSummary(); renderPanel();
 }
 
 // ── Reader panel ───────────────────────────────────────────────────────

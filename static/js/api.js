@@ -129,7 +129,7 @@ async function ackArticles(ids, label) {
     for (const id of ids) { _markedIds.add(id); _readQueue.delete(id); }
     saveReadIds();
     if (ids.includes(state.open)) state.open = null;
-    render();
+    patchView();
     try {
       const r = await postMarkRead(ids);
       const group = [..._ackGroup];
@@ -168,7 +168,8 @@ async function markUnread(ids, msg) {
       const a = state.articles.find(x => x.id === id);
       if (a) a._read = false; else missing = true;
     }
-    if (missing) await loadArticles(); else render();
+    bumpCounts();
+    if (missing) await loadArticles(); else patchView();
     toastSuccess(msg || (ids.length > 1 ? t('toast.unackedN', { n: ids.length }) : t('toast.unacked')));
   } catch (e) { _reportError(e); }
 }
@@ -187,7 +188,9 @@ async function toggleBookmark(id) {
     const { bookmarked } = await apiJson('/api/bookmark', { json: { article_id: id } });
     const article = state.articles.find(a => a.id === id);
     if (article) article.bookmarked = bookmarked;
-    render();
+    bumpCounts();
+    if (state.view === 'bm' || !updateRow(id)) patchView();
+    else { renderSidebar(); if (state.open) renderPanel(); }
     toastSuccess(t(bookmarked ? 'toast.bmAdded' : 'toast.bmRemoved'));
   } catch (err) { _reportError(err); }
 }
