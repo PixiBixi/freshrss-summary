@@ -87,25 +87,36 @@ def load_raw_config() -> ConfigDict:
     return cast(ConfigDict, _read_yaml())
 
 
+_raw_cache: ConfigDict | None = None
+
+
+def _raw_config() -> ConfigDict:
+    """load_raw_config() once per process: the helpers below run per request (/metrics)."""
+    global _raw_cache
+    if _raw_cache is None:
+        _raw_cache = load_raw_config()
+    return _raw_cache
+
+
 def session_https_only() -> bool:
     """Whether the session cookie gets the Secure flag (env override, no credentials needed)."""
     if v := os.environ.get("SESSION_HTTPS_ONLY"):
         return v.strip().lower() in ("1", "true", "yes", "on")
-    return bool(load_raw_config().get("server", {}).get("https_only", False))
+    return bool(_raw_config().get("server", {}).get("https_only", False))
 
 
 def metrics_token() -> str:
     """Bearer token accepted on /metrics (env METRICS_TOKEN, then server.metrics_token). Empty = off."""
     if v := os.environ.get("METRICS_TOKEN"):
         return v
-    return str(load_raw_config().get("server", {}).get("metrics_token", "") or "")
+    return str(_raw_config().get("server", {}).get("metrics_token", "") or "")
 
 
 def forwarded_allow_ips() -> str:
     """IPs/CIDRs trusted for X-Forwarded-* (env FORWARDED_ALLOW_IPS, then server.forwarded_allow_ips)."""
     if v := os.environ.get("FORWARDED_ALLOW_IPS"):
         return v
-    return str(load_raw_config().get("server", {}).get("forwarded_allow_ips", "") or "127.0.0.1")
+    return str(_raw_config().get("server", {}).get("forwarded_allow_ips", "") or "127.0.0.1")
 
 
 def load_config() -> ConfigDict:
@@ -208,11 +219,12 @@ def get_config() -> ConfigDict:
 
 
 def reset_config_cache() -> None:
-    """Drop the cached config: the next get_config() reloads it."""
-    global _config_cache
+    """Drop the cached config: the next get_config() or helper call reloads it."""
+    global _config_cache, _raw_cache
     _config_cache = None
+    _raw_cache = None
 
 
 def get_secret_key_from_config() -> str | None:
     """Return the auth.secret_key value from config.yaml, or None if absent."""
-    return load_raw_config().get("auth", {}).get("secret_key") or None
+    return _raw_config().get("auth", {}).get("secret_key") or None

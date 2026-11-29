@@ -96,3 +96,21 @@ def test_get_config_does_not_cache_a_failure(config_path, monkeypatch):
 
     config_path.write_text("freshrss:\n  url: http://x\n  username: u\n  api_password: p\n")
     assert config_module.get_config()["freshrss"]["username"] == "u"
+
+
+def test_request_time_helpers_read_yaml_once(config_path, monkeypatch):
+    for var in ("METRICS_TOKEN", "FORWARDED_ALLOW_IPS", "SESSION_HTTPS_ONLY"):
+        monkeypatch.delenv(var, raising=False)
+    config_path.write_text("server:\n  metrics_token: tok\n  https_only: true\n")
+    calls = []
+    real = config_module.load_raw_config
+    monkeypatch.setattr(config_module, "load_raw_config", lambda: calls.append(1) or real())
+
+    for _ in range(3):
+        assert config_module.metrics_token() == "tok"
+    assert config_module.session_https_only() is True
+    assert config_module.forwarded_allow_ips() == "127.0.0.1"
+    assert len(calls) == 1
+
+    monkeypatch.setenv("METRICS_TOKEN", "env")  # env still wins, read per call
+    assert config_module.metrics_token() == "env"
