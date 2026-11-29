@@ -487,8 +487,8 @@ Tests need no network or FreshRSS access.
 
 | Module | Coverage |
 |--------|---------|
-| `test_scorer.py` | `_strip_html`, `TopicConfig`, `build_topics`, `score_article`, `score_articles`, `analyze_favorites`, `ScoredArticle.to_dict`, feed weight multiplier |
-| `test_db.py` | Save/load roundtrip, soft-delete, bookmarks, users, pending sync outbox, `load_for_rescore`, `get_scoring_config`, `set_scoring_config`, feed weights |
+| `test_scorer.py` | `_strip_html`, `to_plain_text` (idempotence, raw vs stored scoring), `TopicConfig`, `build_topics`, `score_article`, `score_articles`, `analyze_favorites`, `ScoredArticle.to_dict`, feed weight multiplier |
+| `test_db.py` | Save/load roundtrip, soft-delete, bookmarks, users, pending sync outbox, `iter_for_rescore`, in-place rescore, plain-text migration, SQLite pragmas, `get_scoring_config`, `set_scoring_config`, feed weights |
 | `test_freshrss_client.py` | `_parse_item`, login, `_fetch_batch`, `fetch_unread_ids`, `mark_as_read`, context manager |
 | `test_app.py` | Password hashing, `load_config`, `Cache.populate` |
 | `test_cli.py` | `load_config`, ANSI helpers |
