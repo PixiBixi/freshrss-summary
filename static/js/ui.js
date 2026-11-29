@@ -120,11 +120,13 @@ function setAccent(c, persist = true) {
 function move(delta) {
   const l = visibleList();
   if (!l.length) return;
-  state.sel = Math.max(0, Math.min(l.length - 1, state.sel + delta));
+  const sel = Math.max(0, Math.min(l.length - 1, state.sel + delta));
   // Prefetch the next page when the cursor reaches the end of what is shown.
-  if (state.sel >= l.length - 1 && _view.list.length > state.shown) state.shown += PAGE_SIZE;
-  if (state.open) state.open = l[state.sel].id;
-  render();
+  const grew = sel >= l.length - 1 && _view.list.length > state.shown;
+  if (grew) { state.shown += PAGE_SIZE; _appendRows(byId('list')); renderToolbar(); renderSummary(); }
+  setSelection(sel);
+  if (state.open) state.open = l[sel].id;
+  if (_panelVisible()) renderPanel();
   document.querySelector('.row[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
 }
 
@@ -160,7 +162,7 @@ function command(c) {
     case 'ackvisible': if (state.view === 'triage') markVisibleAsRead(); break;
     case 'reset': resetFilters(); break;
     case 'clearq': setFilter({ search: '' }); byId('q').focus(); break;
-    case 'more': state.shown += PAGE_SIZE; renderMain(); break;
+    case 'more': loadMore(); break;
     case 'prev': move(-1); break;
     case 'next': move(1); break;
     case 'density': setDensity(document.documentElement.dataset.density === 'scan' ? 'read' : 'scan'); break;
@@ -639,7 +641,7 @@ function _onClick(e) {
   if (ds.act) { e.stopPropagation(); _articleAction(ds.act, ds.id); return; }
   if (tgt.hasAttribute('data-close')) { state.open = null; renderPanel(); return; }
   if (tgt.hasAttribute('data-side')) { state.side = !state.side; _shellClasses(); return; }
-  if (ds.i !== undefined) { state.sel = +ds.i; state.open = ds.id; render(); }
+  if (ds.i !== undefined) { setSelection(+ds.i); state.open = ds.id; renderPanel(); }
 }
 
 function _onInput(e) {
