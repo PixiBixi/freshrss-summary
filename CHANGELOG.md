@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.12.49](https://github.com/PixiBixi/freshrss-summary/compare/15da5a5405b2998c7aabea68bf9336ce41df23dd..v1.12.49) - 2026-11-29
+#### Miscellaneous Chores
+- (**deps**) update j178/prek-action action to v3.1.2 (#151) - ([15da5a5](https://github.com/PixiBixi/freshrss-summary/commit/15da5a5405b2998c7aabea68bf9336ce41df23dd)) - renovate[bot]
+
+- - -
+
 ## [v1.12.48](https://github.com/PixiBixi/freshrss-summary/compare/1be7f5d1abeb2049c705f0063aba0740a00916f0..v1.12.48) - 2026-11-28
 #### Bug Fixes
 - (**deps**) update dependency uvicorn to v0.55.0 (#150) - ([1be7f5d](https://github.com/PixiBixi/freshrss-summary/commit/1be7f5d1abeb2049c705f0063aba0740a00916f0)) - renovate[bot]
