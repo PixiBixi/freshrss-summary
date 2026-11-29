@@ -779,7 +779,11 @@ async def telegram_webhook(request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=403, detail="Invalid secret")
 
     body = await request.json()
-    text: str = body.get("message", {}).get("text", "")
+    message = body.get("message") or {}
+    # Ignore other chats with 200: Telegram retries on non-2xx.
+    if str((message.get("chat") or {}).get("id", "")) != str(tg_cfg.chat_id):
+        return {}
+    text: str = message.get("text") or ""
     if text.startswith("/digest"):
         _spawn(send_digest(tg_cfg, await _all_articles_for_digest()))
 
