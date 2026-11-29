@@ -10,6 +10,7 @@ from scorer import (
     build_topics,
     score_article,
     score_articles,
+    to_plain_text,
 )
 
 
@@ -49,6 +50,46 @@ class TestStripHtml:
         assert "line1" in result
         assert "line2" in result
         assert "<" not in result
+
+
+# ── to_plain_text ───────────────────────────────────────────────────────────
+
+_HTML_SAMPLES = [
+    "<p>Hello <b>world</b></p>",
+    '<div class="post"><h1>GKE &amp; Argo&nbsp;CD</h1>\n\n<p>Use <code>kubectl</code> &lt;3</p></div>',
+    "<p>Escaped markup: &lt;script&gt;alert(1)&lt;/script&gt; and &amp;lt;b&amp;gt;</p>",
+    "a < b and c > d, AT&amp;T &#8217;s site <i>reliability</i>",
+    "<ul><li>site</li><li>reliability</li></ul><br/>engineering&#x2026;",
+    "plain text, nothing to strip",
+    "",
+]
+
+
+class TestToPlainText:
+    def test_drops_tags_decodes_entities_collapses_whitespace(self):
+        assert to_plain_text("<p>GKE &amp; Argo&nbsp;CD</p>\n\n<b>x</b>") == "GKE & Argo CD x"
+
+    @pytest.mark.parametrize("raw", _HTML_SAMPLES)
+    def test_idempotent(self, raw):
+        once = to_plain_text(raw)
+        assert to_plain_text(once) == once
+
+    @pytest.mark.parametrize("raw", _HTML_SAMPLES)
+    def test_scoring_identical_for_raw_and_stored_text(self, raw):
+        """The DB stores to_plain_text(content): a rescore must match the ingest score."""
+        topics = [
+            make_topic("SRE", ["site reliability", "reliability", "argo cd"], weight=1.5),
+            make_topic("K8s", ["gke", "kubectl", "at&t"]),
+        ]
+        from_raw = score_article(make_article(title="GKE &amp; SRE", content=raw), topics)
+        stored = from_raw.to_dict()["_content"]
+        from_db = score_article(make_article(title="GKE &amp; SRE", content=stored), topics)
+        assert from_db.to_dict() == from_raw.to_dict()
+
+    def test_entities_decoded_before_keyword_matching(self):
+        topic = make_topic("SRE", ["argo cd", "at&t"])
+        art = make_article(title="AT&amp;T", content="<p>Argo&nbsp;CD</p>")
+        assert score_article(art, [topic], title_weight=1).matched_keywords == ["argo cd", "at&t"]
 
 
 # ── TopicConfig ──────────────────────────────────────────────────────────────
@@ -377,7 +418,7 @@ class TestSubstringGate:
     def _score_without_gate(self, article, topics, title_weight=3):
         """Reference implementation: regex on every topic, no gate."""
         title = article.title.lower()
-        content = _strip_html(article.content).lower()
+        content = to_plain_text(article.content).lower()
         out = {}
         for topic in topics:
             if topic.pattern is None:
