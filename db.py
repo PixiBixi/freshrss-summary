@@ -25,6 +25,7 @@ from sqlalchemy import (
     Table,
     Text,
     delete,
+    event,
     insert,
     select,
     text,
@@ -154,6 +155,21 @@ async def _run_migrations(conn: AsyncConnection) -> None:
             # else: column already exists - expected on every run after first
 
 
+def _sqlite_pragmas(dbapi_conn: Any, _record: Any) -> None:
+    """
+    Per-connection SQLite tuning: WAL lets readers run during a refresh or rescore
+    write instead of failing on the rollback journal lock, and busy_timeout makes a
+    writer wait for the lock instead of raising "database is locked" at once.
+    """
+    cur = dbapi_conn.cursor()
+    try:
+        cur.execute("PRAGMA journal_mode=WAL")  # persistent; no-op on :memory: (stays "memory")
+        cur.execute("PRAGMA synchronous=NORMAL")  # safe with WAL, fsync only at checkpoint
+        cur.execute("PRAGMA busy_timeout=5000")
+    finally:
+        cur.close()
+
+
 async def init_db(url: str = DEFAULT_DB_URL) -> None:
     """Create engine, tables, and run any pending migrations."""
     global _engine
@@ -163,6 +179,8 @@ async def init_db(url: str = DEFAULT_DB_URL) -> None:
         DEFAULT_DB_PATH.parent.mkdir(exist_ok=True)
 
     _engine = create_async_engine(url, echo=False)
+    if _engine.dialect.name == "sqlite":
+        event.listen(_engine.sync_engine, "connect", _sqlite_pragmas)
 
     async with _engine.begin() as conn:
         await conn.run_sync(metadata.create_all)

@@ -422,3 +422,24 @@ class TestSeenIdsConsistency:
 
         assert int(await get_meta("last_refresh")) == refreshed_at
         assert await get_meta("total_fetched") == "7"
+
+
+class TestSqlitePragmas:
+    async def test_init_db_enables_wal_and_busy_timeout(self, tmp_path):
+        from sqlalchemy import text
+
+        import db as db_module
+
+        await db_module.init_db(f"sqlite+aiosqlite:///{tmp_path / 'p.db'}")
+        try:
+            async with db_module.get_engine().connect() as conn:
+                journal = (await conn.execute(text("PRAGMA journal_mode"))).scalar()
+                sync = (await conn.execute(text("PRAGMA synchronous"))).scalar()
+                busy = (await conn.execute(text("PRAGMA busy_timeout"))).scalar()
+        finally:
+            await db_module.get_engine().dispose()
+            db_module.set_engine_for_testing(None)
+
+        assert journal == "wal"
+        assert sync == 1  # NORMAL
+        assert busy == 5000
