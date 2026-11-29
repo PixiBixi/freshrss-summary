@@ -37,6 +37,7 @@ from auth import (
     login_rate_limit,
     password_fingerprint,
     require_auth,
+    require_metrics_auth,
     resolve_secret_key,
     verify_password,
 )
@@ -815,9 +816,9 @@ async def health() -> JSONResponse:
     return JSONResponse(content=payload, status_code=200 if status == "ok" else 503)
 
 
-@app.get("/metrics", dependencies=[Depends(require_auth)])
+@app.get("/metrics", dependencies=[Depends(require_metrics_auth)])
 async def metrics() -> Response:
-    """Prometheus metrics scrape endpoint. Requires authentication."""
+    """Prometheus scrape endpoint. Bearer METRICS_TOKEN or session."""
     _update_prom_cache(cache.articles, cache.last_refresh)
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 

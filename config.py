@@ -88,6 +88,13 @@ def session_https_only() -> bool:
     return bool(load_raw_config().get("server", {}).get("https_only", False))
 
 
+def metrics_token() -> str:
+    """Bearer token accepted on /metrics (env METRICS_TOKEN, then server.metrics_token). Empty = off."""
+    if v := os.environ.get("METRICS_TOKEN"):
+        return v
+    return str(load_raw_config().get("server", {}).get("metrics_token", "") or "")
+
+
 def load_config() -> ConfigDict:
     """
     Load config from config.yaml (if present), then apply env var overrides.

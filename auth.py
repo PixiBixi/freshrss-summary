@@ -10,7 +10,7 @@ import time
 
 from fastapi import HTTPException, Request
 
-from config import get_secret_key_from_config
+from config import get_secret_key_from_config, metrics_token
 from db import get_or_create_secret_key, get_user_hash, upsert_user
 
 logger = logging.getLogger(__name__)
@@ -104,6 +104,16 @@ async def require_auth(request: Request) -> None:
     """FastAPI dependency: raises 401 unless the session is valid."""
     if not await is_authenticated(request):
         raise HTTPException(status_code=401, detail="Authentication required")
+
+
+async def require_metrics_auth(request: Request) -> None:
+    """/metrics guard: valid bearer token (METRICS_TOKEN) or a valid session, else 401."""
+    expected = metrics_token()
+    header = request.headers.get("Authorization", "")
+    if expected and header.lower().startswith("bearer "):
+        if secrets.compare_digest(header[7:].strip().encode(), expected.encode()):
+            return
+    await require_auth(request)
 
 
 _login_attempts: dict[str, collections.deque] = {}
