@@ -96,7 +96,13 @@ function setSort(k) {
 
 function setDensity(d) { document.documentElement.dataset.density = d; lsSet('freshrss-density', d); render(); }
 
-function setTheme(th) { document.documentElement.dataset.theme = th; lsSet('theme', th); render(); }
+function setTheme(th) { document.documentElement.dataset.theme = th; lsSet('theme', th); _syncThemeColor(); render(); }
+
+// Browser chrome (iOS status bar, Android toolbar) follows the page background.
+function _syncThemeColor() {
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  if (bg) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg);
+}
 
 function _onAccent(hex) {
   const n = parseInt(hex.slice(1), 16);
@@ -736,6 +742,7 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('popstate', onPanelPopState);
   initReadTracking(byId('list'));
   initSwipe(byId('list'));
+  _syncThemeColor();
 
   fetchMe();
   applyI18n();

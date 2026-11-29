@@ -6,6 +6,13 @@
   <meta name="robots" content="noindex" />
   <title>FreshRSS Summary</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+  <link rel="manifest" href="/static/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="FreshRSS" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#fcfcfb" />
   <script>
     // Theme, density and accent applied before first paint (no flash). Same keys as the login page.
     (function () {
@@ -19,6 +26,7 @@
         }
       } catch (e) {}
       r.dataset.theme = get('theme') === 'dark' ? 'dark' : 'light';
+      if (r.dataset.theme === 'dark') document.querySelector('meta[name="theme-color"]').content = '#111112';
       r.dataset.density = get('freshrss-density') === 'read' ? 'read' : 'scan';
       var a = get('accent');
       if (a && /^#[0-9a-fA-F]{6}$/.test(a)) {
