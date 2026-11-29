@@ -23,6 +23,7 @@
 - **Fast triage**: views for Triage, Bookmarks, Snoozed and Read, burn-rate slider, period and topic filters, full-text search, open or ack a whole day at once
 - **Two densities**: Scan for skimming, Lecture for reading, plus a reader preview you can pin
 - **Keyboard first**: vim-style navigation and a `Cmd+K` command palette
+- **Phone ready**: swipe to ack or snooze, back swipe closes the reader, installable on the home screen
 - **Hands-off**: scroll auto-read with undo, background auto-refresh, Telegram digest
 - **Polished**: light and dark themes, accent colour, 6 languages (fr, en, de, es, it, pt)
 - **Safe to expose**: anonymous visitors get a read-only view, everything else needs a login
@@ -104,6 +105,20 @@ Press `?` in the app to list them. Shortcuts are ignored while typing in an inpu
 | `0` | Reset filters |
 | `?` | Show the help |
 | `Esc` | Close the menu, reader preview or sidebar |
+
+### Touch
+
+| Gesture | Action |
+|---------|--------|
+| Swipe a row left | Mark as read (Triage and Bookmarks views, login required) |
+| Swipe a row right | Snooze until tomorrow 08:00 (Triage and Bookmarks views, login required, needs Telegram) |
+| Back swipe / browser back | Close the reader preview |
+
+On small screens the sort order (burn rate, title, topic, source, age) is in the `...` menu; the command palette has the same sort commands.
+
+### Install as an app
+
+The UI ships a web app manifest and an Apple touch icon: on iPhone, Share > Add to Home Screen opens it standalone, without the Safari toolbar. There is no offline mode.
 
 ## Configuration
 
