@@ -9,6 +9,22 @@ on:
 permissions: {}
 
 jobs:
+  # Squash merges take the PR title as the commit subject: a non-conventional one breaks cog in release.yml.
+  pr-title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04
+    permissions: {}
+    steps:
+      - name: Check the PR title follows Conventional Commits
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          re='^(feat|fix|perf|refactor|docs|style|test|build|ci|chore|revert|desloppify)(\([a-z0-9._/-]+\))?!?: .+'
+          if [[ ! "$TITLE" =~ $re ]]; then
+            echo "::error::PR title is not a Conventional Commit: $TITLE"
+            exit 1
+          fi
+
   lint:
     runs-on: ubuntu-26.04
     permissions:
