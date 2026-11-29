@@ -95,6 +95,13 @@ def metrics_token() -> str:
     return str(load_raw_config().get("server", {}).get("metrics_token", "") or "")
 
 
+def forwarded_allow_ips() -> str:
+    """IPs/CIDRs trusted for X-Forwarded-* (env FORWARDED_ALLOW_IPS, then server.forwarded_allow_ips)."""
+    if v := os.environ.get("FORWARDED_ALLOW_IPS"):
+        return v
+    return str(load_raw_config().get("server", {}).get("forwarded_allow_ips", "") or "127.0.0.1")
+
+
 def load_config() -> ConfigDict:
     """
     Load config from config.yaml (if present), then apply env var overrides.

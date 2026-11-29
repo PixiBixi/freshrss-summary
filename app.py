@@ -41,7 +41,7 @@ from auth import (
     resolve_secret_key,
     verify_password,
 )
-from config import ConfigDict, load_config, session_https_only
+from config import ConfigDict, forwarded_allow_ips, load_config, session_https_only
 from db import (
     DEFAULT_DB_URL,
     add_pending_sync,
@@ -843,6 +843,6 @@ if __name__ == "__main__":
         port=int(srv.get("port", 8123)),
         reload=reload,
         proxy_headers=True,
-        forwarded_allow_ips="*",
+        forwarded_allow_ips=forwarded_allow_ips(),
         log_config=LOGGING_CONFIG,
     )
