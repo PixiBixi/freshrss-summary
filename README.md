@@ -164,6 +164,8 @@ Topics and keywords are seeded from `config.yaml` on first startup, then edited 
 | `TELEGRAM_CHAT_ID` | `telegram.chat_id` |
 | `TELEGRAM_WEBHOOK_SECRET` | `telegram.webhook_secret` |
 | `PUBLIC_URL` | `server.public_url` |
+| `METRICS_TOKEN` | `server.metrics_token` (bearer token accepted on `/metrics`, empty = session only) |
+| `FORWARDED_ALLOW_IPS` | `server.forwarded_allow_ips` (default `127.0.0.1`, see below) |
 
 ### Auto-refresh
 
@@ -175,6 +177,10 @@ Set `scheduler.interval_minutes` (or `REFRESH_INTERVAL_MINUTES`) to fetch on a s
 ### Session key
 
 Sessions are signed with, in order of precedence: `SECRET_KEY`, then `auth.secret_key` in `config.yaml`, then a random key generated on first run and stored in the database. The generated key survives restarts and is shared by every replica pointing at the same database. Setting `SECRET_KEY` explicitly is recommended: it keeps the key out of the database and lets you rotate it, which invalidates all active sessions.
+
+### Reverse proxy
+
+`X-Forwarded-For` is only trusted from the addresses in `FORWARDED_ALLOW_IPS` (comma-separated IPs or CIDRs, default `127.0.0.1`). Clients cannot spoof their IP to bypass the login rate limit. Behind a proxy such as Traefik on a Docker network, set it to the proxy network CIDR (for example `FORWARDED_ALLOW_IPS=172.18.0.0/16`); left at the default, every request appears to come from the proxy and shares one rate-limit bucket. The Helm chart exposes `app.forwardedAllowIps` (default `*`, safe because the NetworkPolicy only admits the ingress controller).
 
 ## Authentication
 
@@ -194,12 +200,13 @@ To change the password:
 - **From the UI**: open the `...` menu, then **Password** (requires login). Enter the current password, then the new one (min. 8 characters) with confirmation.
 - **Via env var on restart**: `ADMIN_PASSWORD=newpassword python app.py`, or `docker run -e ADMIN_USERNAME=jeremy -e ADMIN_PASSWORD=mypass ...`
 
-Login attempts are rate-limited to **10 per minute per IP**.
+Login attempts are rate-limited to **10 per minute per IP**. Changing the password signs out every other session; the current one stays valid.
 
 | Access | Endpoints |
 |--------|-----------|
 | Public (read-only) | `/`, `/login`, `/logout`, `/api/articles` (`show_read` ignored), `/api/status`, `/health` |
-| Login required (session cookie) | `/api/refresh`, `/api/refresh/stream`, `/api/mark-read`, `/api/mark-unread`, `/api/rescore`, `/api/bookmark`, `/api/snooze`, `/api/snoozes`, `/api/feeds`, `/api/config/scoring` (GET, PUT), `/api/change-password`, `/metrics` |
+| Login required (session cookie) | `/api/refresh`, `/api/refresh/stream`, `/api/mark-read`, `/api/mark-unread`, `/api/rescore`, `/api/bookmark`, `/api/snooze`, `/api/snoozes`, `/api/feeds`, `/api/config/scoring` (GET, PUT), `/api/change-password` |
+| Session cookie or `Authorization: Bearer $METRICS_TOKEN` | `/metrics` |
 | Own secret | `/telegram/webhook` (see [Telegram digest](#telegram-digest)) |
 
 ## Scoring
@@ -400,7 +407,7 @@ Returns `503` with `"status": "degraded"` if the DB is unreachable.
 
 ### Prometheus metrics
 
-`GET /metrics` - **authentication required**. Scrape it with a session cookie, or put it behind your own reverse-proxy auth. Standard Prometheus text format.
+`GET /metrics` - **authentication required**: a session cookie, or `Authorization: Bearer <METRICS_TOKEN>` when `METRICS_TOKEN` is set (otherwise 401). The Helm `prometheus.io/*` pod annotations cannot send a token: use a ServiceMonitor or a scrape config with `authorization`. Standard Prometheus text format.
 
 | Metric | Type | Description |
 |--------|------|-------------|

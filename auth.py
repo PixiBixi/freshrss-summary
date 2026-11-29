@@ -1,5 +1,6 @@
 """Authentication helpers: password hashing, session guards, rate limiting."""
 
+import asyncio
 import collections
 import hashlib
 import logging
@@ -9,7 +10,7 @@ import time
 
 from fastapi import HTTPException, Request
 
-from config import get_secret_key_from_config
+from config import get_secret_key_from_config, metrics_token
 from db import get_or_create_secret_key, get_user_hash, upsert_user
 
 logger = logging.getLogger(__name__)
@@ -47,11 +48,11 @@ async def init_admin_user() -> None:
 
     admin_password = os.environ.get("ADMIN_PASSWORD")
     if admin_password:
-        await upsert_user(admin_username, hash_password(admin_password))
+        await upsert_user(admin_username, await asyncio.to_thread(hash_password, admin_password))
         logger.info("Admin user '%s' created from ADMIN_PASSWORD env var", admin_username)
     else:
         admin_password = secrets.token_urlsafe(16)
-        await upsert_user(admin_username, hash_password(admin_password))
+        await upsert_user(admin_username, await asyncio.to_thread(hash_password, admin_password))
         sep = "=" * 56
         logger.warning(sep)
         logger.warning("  FIRST RUN - admin account created")
@@ -81,10 +82,38 @@ async def resolve_secret_key() -> str:
     return await get_or_create_secret_key()
 
 
-def require_auth(request: Request) -> None:
-    """FastAPI dependency: raises 401 if the request has no valid session."""
-    if not request.session.get("authenticated"):
+def password_fingerprint(stored_hash: str) -> str:
+    """Short digest of a stored password hash, kept in the session to detect password changes."""
+    return hashlib.sha256(stored_hash.encode()).hexdigest()[:16]
+
+
+async def is_authenticated(request: Request) -> bool:
+    """True if the session is valid and predates no password change."""
+    session = request.session
+    if not session.get("authenticated"):
+        return False
+    stored = await get_user_hash(str(session.get("username", "")))
+    fp = session.get("pwfp")
+    if stored and isinstance(fp, str) and secrets.compare_digest(fp, password_fingerprint(stored)):
+        return True
+    session.clear()
+    return False
+
+
+async def require_auth(request: Request) -> None:
+    """FastAPI dependency: raises 401 unless the session is valid."""
+    if not await is_authenticated(request):
         raise HTTPException(status_code=401, detail="Authentication required")
+
+
+async def require_metrics_auth(request: Request) -> None:
+    """/metrics guard: valid bearer token (METRICS_TOKEN) or a valid session, else 401."""
+    expected = metrics_token()
+    header = request.headers.get("Authorization", "")
+    if expected and header.lower().startswith("bearer "):
+        if secrets.compare_digest(header[7:].strip().encode(), expected.encode()):
+            return
+    await require_auth(request)
 
 
 _login_attempts: dict[str, collections.deque] = {}

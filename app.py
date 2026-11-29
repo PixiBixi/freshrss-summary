@@ -33,12 +33,15 @@ from starlette.middleware.sessions import SessionMiddleware
 from auth import (
     hash_password,
     init_admin_user,
+    is_authenticated,
     login_rate_limit,
+    password_fingerprint,
     require_auth,
+    require_metrics_auth,
     resolve_secret_key,
     verify_password,
 )
-from config import ConfigDict, load_config, session_https_only
+from config import ConfigDict, forwarded_allow_ips, load_config, session_https_only
 from db import (
     DEFAULT_DB_URL,
     add_pending_sync,
@@ -262,7 +265,7 @@ async def index(request: Request) -> HTMLResponse:
         request,
         "index.html",
         {
-            "authenticated": bool(request.session.get("authenticated")),
+            "authenticated": await is_authenticated(request),
             "username": request.session.get("username", ""),
         },
     )
@@ -270,7 +273,7 @@ async def index(request: Request) -> HTMLResponse:
 
 @app.get("/login", response_class=Response)
 async def login_page(request: Request) -> Response:
-    if request.session.get("authenticated"):
+    if await is_authenticated(request):
         return RedirectResponse(url="/", status_code=302)
     return templates.TemplateResponse(request, "login.html")
 
@@ -291,10 +294,11 @@ async def login(
         )
 
     stored_hash = await get_user_hash(username)
-    if stored_hash and verify_password(password, stored_hash):
+    if stored_hash and await asyncio.to_thread(verify_password, password, stored_hash):
         request.session.clear()
         request.session["authenticated"] = True
         request.session["username"] = username
+        request.session["pwfp"] = password_fingerprint(stored_hash)
         next_url = _safe_next_url(request.query_params.get("next", "/"))
         return RedirectResponse(url=next_url, status_code=303)
 
@@ -341,7 +345,7 @@ async def get_articles(
 ) -> dict[str, Any]:
     if not cache.initialized:
         raise HTTPException(status_code=503, detail="Cache initializing - try again shortly")
-    if show_read and not request.session.get("authenticated"):
+    if show_read and not await is_authenticated(request):
         show_read = False
     field_list = _csv(fields)
     if unknown := [f for f in field_list if f not in _ARTICLE_FIELDS]:
@@ -714,11 +718,15 @@ async def change_password(req: ChangePasswordRequest, request: Request) -> dict[
     """Change the password of the currently authenticated user."""
     username = request.session.get("username", os.environ.get("ADMIN_USERNAME", "admin"))
     stored_hash = await get_user_hash(username)
-    if not stored_hash or not verify_password(req.current_password, stored_hash):
+    if not stored_hash or not await asyncio.to_thread(
+        verify_password, req.current_password, stored_hash
+    ):
         raise HTTPException(status_code=400, detail="current_password_wrong")
     if len(req.new_password) < 8:
         raise HTTPException(status_code=400, detail="password_too_short")
-    await set_user_password(username, hash_password(req.new_password))
+    new_hash = await asyncio.to_thread(hash_password, req.new_password)
+    await set_user_password(username, new_hash)
+    request.session["pwfp"] = password_fingerprint(new_hash)  # keep this session, revoke the rest
     logger.info("Password changed for user '%s'", username)
     return {"status": "ok"}
 
@@ -772,7 +780,11 @@ async def telegram_webhook(request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=403, detail="Invalid secret")
 
     body = await request.json()
-    text: str = body.get("message", {}).get("text", "")
+    message = body.get("message") or {}
+    # Ignore other chats with 200: Telegram retries on non-2xx.
+    if str((message.get("chat") or {}).get("id", "")) != str(tg_cfg.chat_id):
+        return {}
+    text: str = message.get("text") or ""
     if text.startswith("/digest"):
         _spawn(send_digest(tg_cfg, await _all_articles_for_digest()))
 
@@ -804,9 +816,9 @@ async def health() -> JSONResponse:
     return JSONResponse(content=payload, status_code=200 if status == "ok" else 503)
 
 
-@app.get("/metrics", dependencies=[Depends(require_auth)])
+@app.get("/metrics", dependencies=[Depends(require_metrics_auth)])
 async def metrics() -> Response:
-    """Prometheus metrics scrape endpoint. Requires authentication."""
+    """Prometheus scrape endpoint. Bearer METRICS_TOKEN or session."""
     _update_prom_cache(cache.articles, cache.last_refresh)
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
@@ -831,6 +843,6 @@ if __name__ == "__main__":
         port=int(srv.get("port", 8123)),
         reload=reload,
         proxy_headers=True,
-        forwarded_allow_ips="*",
+        forwarded_allow_ips=forwarded_allow_ips(),
         log_config=LOGGING_CONFIG,
     )
