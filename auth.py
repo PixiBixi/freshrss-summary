@@ -82,9 +82,27 @@ async def resolve_secret_key() -> str:
     return await get_or_create_secret_key()
 
 
-def require_auth(request: Request) -> None:
-    """FastAPI dependency: raises 401 if the request has no valid session."""
-    if not request.session.get("authenticated"):
+def password_fingerprint(stored_hash: str) -> str:
+    """Short digest of a stored password hash, kept in the session to detect password changes."""
+    return hashlib.sha256(stored_hash.encode()).hexdigest()[:16]
+
+
+async def is_authenticated(request: Request) -> bool:
+    """True if the session is valid and predates no password change."""
+    session = request.session
+    if not session.get("authenticated"):
+        return False
+    stored = await get_user_hash(str(session.get("username", "")))
+    fp = session.get("pwfp")
+    if stored and isinstance(fp, str) and secrets.compare_digest(fp, password_fingerprint(stored)):
+        return True
+    session.clear()
+    return False
+
+
+async def require_auth(request: Request) -> None:
+    """FastAPI dependency: raises 401 unless the session is valid."""
+    if not await is_authenticated(request):
         raise HTTPException(status_code=401, detail="Authentication required")
 
 

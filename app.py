@@ -33,7 +33,9 @@ from starlette.middleware.sessions import SessionMiddleware
 from auth import (
     hash_password,
     init_admin_user,
+    is_authenticated,
     login_rate_limit,
+    password_fingerprint,
     require_auth,
     resolve_secret_key,
     verify_password,
@@ -262,7 +264,7 @@ async def index(request: Request) -> HTMLResponse:
         request,
         "index.html",
         {
-            "authenticated": bool(request.session.get("authenticated")),
+            "authenticated": await is_authenticated(request),
             "username": request.session.get("username", ""),
         },
     )
@@ -270,7 +272,7 @@ async def index(request: Request) -> HTMLResponse:
 
 @app.get("/login", response_class=Response)
 async def login_page(request: Request) -> Response:
-    if request.session.get("authenticated"):
+    if await is_authenticated(request):
         return RedirectResponse(url="/", status_code=302)
     return templates.TemplateResponse(request, "login.html")
 
@@ -295,6 +297,7 @@ async def login(
         request.session.clear()
         request.session["authenticated"] = True
         request.session["username"] = username
+        request.session["pwfp"] = password_fingerprint(stored_hash)
         next_url = _safe_next_url(request.query_params.get("next", "/"))
         return RedirectResponse(url=next_url, status_code=303)
 
@@ -341,7 +344,7 @@ async def get_articles(
 ) -> dict[str, Any]:
     if not cache.initialized:
         raise HTTPException(status_code=503, detail="Cache initializing - try again shortly")
-    if show_read and not request.session.get("authenticated"):
+    if show_read and not await is_authenticated(request):
         show_read = False
     field_list = _csv(fields)
     if unknown := [f for f in field_list if f not in _ARTICLE_FIELDS]:
@@ -720,7 +723,9 @@ async def change_password(req: ChangePasswordRequest, request: Request) -> dict[
         raise HTTPException(status_code=400, detail="current_password_wrong")
     if len(req.new_password) < 8:
         raise HTTPException(status_code=400, detail="password_too_short")
-    await set_user_password(username, await asyncio.to_thread(hash_password, req.new_password))
+    new_hash = await asyncio.to_thread(hash_password, req.new_password)
+    await set_user_password(username, new_hash)
+    request.session["pwfp"] = password_fingerprint(new_hash)  # keep this session, revoke the rest
     logger.info("Password changed for user '%s'", username)
     return {"status": "ok"}
 
