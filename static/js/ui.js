@@ -518,7 +518,7 @@ function _cfgTopicsBody() {
     + `<div class="danger-zone"><button type="button" class="btn danger" data-cfg="deltopic">${esc(t('cfg.delTopic', { t: C.topic }))}</button></div></div></div>`;
 }
 
-function _cfgFeedsBody() {
+function _feedRows() {
   const unread = new Map();
   for (const a of state.articles) if (!isAcked(a)) unread.set(a.feed_title, (unread.get(a.feed_title) || 0) + 1);
   const q = C.fq.toLowerCase();
@@ -535,9 +535,26 @@ function _cfgFeedsBody() {
       + (cls !== 'def' ? `<button type="button" class="btn ghost ico" data-freset="${esc(f)}" aria-label="${esc(t('cfg.resetFeed'))}" title="${esc(t('cfg.resetFeed'))}">${ic('undo')}</button>` : '<span></span>')
       + '</div>';
   }).join('');
+  return rows || `<p class="hint pad">${esc(t('cfg.noFeeds'))}</p>`;
+}
+
+function _cfgFeedsBody() {
   return `<div class="feeds"><div class="ftool"><label class="search">${ic('search')}<input id="cfg-fq" type="search" placeholder="${esc(t('cfg.filterFeeds'))}" value="${esc(C.fq)}" aria-label="${esc(t('cfg.filterFeeds'))}"></label><span class="hint">${esc(t('cfg.feedsHint'))}</span></div>`
     + `<div class="frow h"><span>${esc(t('cfg.colFeed'))}</span><span class="n">${esc(t('cfg.colUnread'))}</span><span>${esc(t('cfg.colMult'))}</span><span class="eff">${esc(t('cfg.colEffect'))}</span><span></span></div>`
-    + (rows || `<p class="hint pad">${esc(t('cfg.noFeeds'))}</p>`) + '</div>';
+    + `<div id="cfg-frows">${_feedRows()}</div></div>`;
+}
+
+// Feed filter and steppers redraw the rows only: the focused input keeps its caret (iOS keyboard).
+function _redrawFeeds(refocus) {
+  const box = byId('cfg-frows');
+  if (!box) { _drawCfg(); return; }
+  box.innerHTML = _feedRows();
+  const fwN = _fwAdjusted(), names = Object.keys(C.draft);
+  const tab = document.querySelector('#layer [data-tab="feeds"] span');
+  if (tab) tab.textContent = t('cfg.adjusted', { n: fwN });
+  const stat = document.querySelector('#layer .mf .stat');
+  if (stat) stat.textContent = t('cfg.footer', { t: names.length, k: _kwTotal(C.draft), f: fwN });
+  if (refocus) box.querySelector(refocus)?.focus();
 }
 
 function _drawCfg() {
@@ -616,9 +633,10 @@ function _onClick(e) {
   if (ds.kwdel !== undefined) { C.draft[C.topic].keywords.splice(+ds.kwdel, 1); _drawCfg(); byId('cfg-kw')?.focus(); return; }
   if (ds.fstep) {
     const w = (C.fw[ds.feed] ?? 1) + (ds.fstep === '+' ? 0.1 : -0.1);
-    C.fw[ds.feed] = Math.max(0.1, Math.min(10, Math.round(w * 10) / 10)); _drawCfg(); return;
+    C.fw[ds.feed] = Math.max(0.1, Math.min(10, Math.round(w * 10) / 10));
+    _redrawFeeds(`[data-fstep="${ds.fstep}"][data-feed="${CSS.escape(ds.feed)}"]`); return;
   }
-  if (ds.freset) { delete C.fw[ds.freset]; _drawCfg(); return; }
+  if (ds.freset) { delete C.fw[ds.freset]; _redrawFeeds(); return; }
   if (ds.dens) { setDensity(ds.dens); return; }
   if (ds.theme) { setTheme(ds.theme); return; }
   if (ds.accent !== undefined) { setAccent(ds.accent || null); renderMenu(); return; }
@@ -664,7 +682,7 @@ function _onInput(e) {
   else if (id === 'cfg-name') {
     const nm = document.querySelector('.tpc[aria-selected="true"] .nm'); if (nm) nm.textContent = el.value || t('cfg.unnamed');
   }
-  else if (id === 'cfg-fq') { C.fq = el.value; _drawCfg(); }
+  else if (id === 'cfg-fq') { C.fq = el.value; _redrawFeeds(); }
   else if (el.dataset.fin) { const v = +el.value; if (v >= 0.1 && v <= 10) C.fw[el.dataset.fin] = v; }
 }
 
@@ -672,7 +690,7 @@ function _onChange(e) {
   const el = e.target;
   if (el.id === 'accent-input') { setAccent(el.value); renderMenu(); }
   else if (el.id === 'cfg-name') _renameTopic(el.value);
-  else if (el.dataset.fin) _drawCfg();
+  else if (el.dataset.fin) _redrawFeeds();
   else if (el.id === 'min-score') renderSidebar();
 }
 
