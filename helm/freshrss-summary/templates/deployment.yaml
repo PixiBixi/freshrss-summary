@@ -59,6 +59,8 @@ spec:
               value: {{ .Values.app.serverHost | quote }}
             - name: SERVER_PORT
               value: {{ .Values.app.serverPort | quote }}
+            - name: FORWARDED_ALLOW_IPS
+              value: {{ .Values.app.forwardedAllowIps | quote }}
             - name: ADMIN_USERNAME
               value: {{ .Values.app.adminUsername | quote }}
             # Sensitive configuration - sourced from Secret
@@ -83,6 +85,13 @@ spec:
                   name: {{ include "freshrss-summary.secretName" . }}
                   key: DATABASE_URL
                   # Optional - app falls back to SQLite if the key is absent
+                  optional: true
+            - name: METRICS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "freshrss-summary.secretName" . }}
+                  key: METRICS_TOKEN
+                  # Optional - /metrics then accepts a session only
                   optional: true
           livenessProbe:
             {{- toYaml .Values.livenessProbe | nindent 12 }}

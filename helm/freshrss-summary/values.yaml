@@ -35,13 +35,18 @@ app:
   adminUsername: admin
   serverHost: "0.0.0.0"
   serverPort: "8123"
+  # IPs/CIDRs trusted for X-Forwarded-For (login rate limit keys on it). "*" is
+  # acceptable here only because networkPolicy limits ingress to the controller.
+  # Narrow it to the ingress controller pod CIDR if networkPolicy is disabled.
+  forwardedAllowIps: "*"
 
 # Sensitive credentials - two mutually exclusive modes:
 #   1. existingSecret: ""       → chart creates a Secret from values below
 #   2. existingSecret: "my-sec" → chart uses that Secret (ESO-managed, Vault, etc.)
 #
 # Keys expected in the Secret (whether created by chart or existing):
-#   FRESHRSS_API_PASSWORD, ADMIN_PASSWORD, SECRET_KEY, DATABASE_URL (optional)
+#   FRESHRSS_API_PASSWORD, ADMIN_PASSWORD, SECRET_KEY, DATABASE_URL (optional),
+#   METRICS_TOKEN (optional: bearer token for /metrics)
 secret:
   existingSecret: ""   # if set, use this Secret; chart creates none
   # Values used only when existingSecret is "" (chart-managed Secret).
@@ -50,6 +55,9 @@ secret:
   # Generate with: python3 -c "import secrets; print(secrets.token_hex(32))"
   secretKey: ""
   databaseUrl: ""      # optional
+  # Optional bearer token for /metrics. The prometheus.io/* pod annotations cannot
+  # send it: scrape with a ServiceMonitor or scrape_config using `authorization`.
+  metricsToken: ""
 
 persistence:
   enabled: true
