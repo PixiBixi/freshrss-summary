@@ -107,8 +107,19 @@ async function flushReadQueue() {
   }
 }
 
-window.addEventListener('beforeunload', () => {
+// iOS rarely fires beforeunload: flush on pagehide and when the tab is hidden
+// (app switch, lock screen). A queued beacon counts as flushed so it is not sent twice.
+function beaconReadQueue() {
   if (!_readQueue.size || !state.authenticated) return;
-  navigator.sendBeacon('/api/mark-read',
-    new Blob([JSON.stringify({ article_ids: [..._readQueue] })], { type: 'application/json' }));
-});
+  const ids = [..._readQueue];
+  const sent = navigator.sendBeacon?.('/api/mark-read',
+    new Blob([JSON.stringify({ article_ids: ids })], { type: 'application/json' }));
+  if (!sent) return;
+  if (_readFlushTimer) { clearTimeout(_readFlushTimer); _readFlushTimer = null; }
+  _readQueue.clear();
+  for (const id of ids) { _markedIds.add(id); state.keep.add(id); }
+  saveReadIds();
+  onScrollReadFlushed(ids);
+}
+window.addEventListener('pagehide', beaconReadQueue);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') beaconReadQueue(); });
