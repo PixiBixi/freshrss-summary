@@ -823,7 +823,8 @@ async def load_articles_by_ids(ids: list[str]) -> list[ArticleDict]:
 async def load_read_articles(days: int = 7) -> list[ArticleDict]:
     """Load articles marked as read (for 'show read' toggle)."""
     async with get_engine().connect() as conn:
-        q = select(articles_table).where(articles_table.c.read_at.is_not(None))
+        # Display columns only: `content` is the bulk of every row and unused here.
+        q = select(*_UNREAD_COLUMNS).where(articles_table.c.read_at.is_not(None))
         if days > 0:
             cutoff = int(time.time()) - days * 86400
             q = q.where(articles_table.c.read_at >= cutoff)

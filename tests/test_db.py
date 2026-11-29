@@ -182,6 +182,25 @@ class TestSoftDelete:
         read = await load_read_articles(days=7)
         assert read[0]["_read"] is True
 
+    async def test_load_read_articles_skips_content_column(self, db):
+        from sqlalchemy import event
+
+        await save_articles([_article(id="1")], total_fetched=1)
+        await set_articles_read(["1"])
+        statements: list[str] = []
+
+        def _capture(_conn, _cursor, statement, *_a):
+            statements.append(statement)
+
+        event.listen(db.sync_engine, "before_cursor_execute", _capture)
+        try:
+            read = await load_read_articles(days=7)
+        finally:
+            event.remove(db.sync_engine, "before_cursor_execute", _capture)
+
+        assert read[0]["summary"] == "A short summary"
+        assert not any("articles.content" in s for s in statements)
+
     async def test_empty_ids_is_noop(self, db):
         await save_articles([_article(id="1")], total_fetched=1)
         await set_articles_read([])  # must not raise
