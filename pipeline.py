@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from typing import Any, NamedTuple
 
 from freshrss_client import FreshRSSClient
-from models import ArticleDict, DbArticleRow, article_from_row
+from models import ArticleDict, DbArticleRow, article_from_row, strip_content
 from scorer import TopicConfig, build_topics, score_article, score_articles
 
 
@@ -32,8 +32,11 @@ def rescore_chunk(
     submitted to a ProcessPoolExecutor, and a spawned worker re-imports the module
     that defines it. That one would drag the DB, metrics and config into every worker.
     Arguments and the return value are plain dicts and lists, hence picklable.
+    `_content` is dropped: a rescore never rewrites it, so shipping every
+    article's text back to the parent would only cost memory.
     """
-    return rescore_articles(raw, build_topics(topics_cfg), title_weight, min_score, feed_weights)
+    scored = rescore_articles(raw, build_topics(topics_cfg), title_weight, min_score, feed_weights)
+    return [strip_content(a) for a in scored]
 
 
 def fetch_and_score_iter(

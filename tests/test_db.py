@@ -9,6 +9,7 @@ from db import (
     add_pending_sync,
     add_snooze,
     clear_pending_sync,
+    count_unread_articles,
     delete_snooze,
     get_bookmarked_ids,
     get_due_snoozes,
@@ -19,10 +20,10 @@ from db import (
     get_seen_ids,
     get_user_hash,
     has_users,
+    iter_for_rescore,
     list_snoozes,
     load_articles,
     load_articles_by_ids,
-    load_for_rescore,
     load_read_articles,
     record_seen_ids,
     save_articles,
@@ -34,6 +35,10 @@ from db import (
     toggle_bookmark,
     upsert_user,
 )
+
+
+async def load_for_rescore(page_size: int = 2000) -> list:
+    return [r async for page in iter_for_rescore(page_size) for r in page]
 
 
 def _article(
@@ -86,6 +91,25 @@ class TestSaveAndLoad:
         ids = {a["id"] for a in loaded}
         assert "old" not in ids
         assert "new" in ids
+
+    async def test_rescore_updates_scores_in_place(self, db):
+        await save_articles([_article(id="1"), _article(id="2")], total_fetched=2)
+        rescored = _article(id="1", score=9.0) | {
+            "matched_topics": {"sre": 9.0},
+            "matched_keywords": ["sre"],
+            "top_topic": "sre",
+            "_content": "must not be rewritten",
+        }
+        del rescored["_content"]  # rescore output carries no content
+
+        await save_articles([rescored], total_fetched=2)
+
+        loaded, _, _ = await load_articles()
+        assert [(a["id"], a["score"], a["top_topic"]) for a in loaded] == [("1", 9.0, "sre")]
+        assert loaded[0]["matched_topics"] == {"sre": 9.0}
+        assert loaded[0]["matched_keywords"] == ["sre"]
+        rows = await load_for_rescore()
+        assert rows[0]["content"] == "Full article content here"  # content untouched
 
     async def test_empty_db(self, db):
         loaded, last_refresh, total = await load_articles()
@@ -337,6 +361,13 @@ class TestLoadForRescore:
         ids = [r["id"] for r in rows]
         assert "unread" in ids
         assert "read" not in ids
+        assert await count_unread_articles() == 1
+
+    async def test_pages_cover_every_unread_row_once(self, db):
+        await save_articles([_article(id=f"a{i:02d}") for i in range(25)], total_fetched=25)
+        pages = [p async for p in iter_for_rescore(page_size=10)]
+        assert [len(p) for p in pages] == [10, 10, 5]
+        assert sorted(r["id"] for p in pages for r in p) == [f"a{i:02d}" for i in range(25)]
 
 
 # ── snooze ────────────────────────────────────────────────────────────────────

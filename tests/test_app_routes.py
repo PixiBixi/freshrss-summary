@@ -1,6 +1,7 @@
 """Route handler tests using httpx AsyncClient + ASGITransport."""
 
 import asyncio
+import concurrent.futures
 import json
 import time
 
@@ -748,6 +749,16 @@ class TestRefreshSlotRelease:
         assert not cache.is_loading
 
 
+def _pages(rows):
+    """Page factory over an in-memory list, shaped like db.iter_for_rescore."""
+
+    async def _gen(size):
+        for i in range(0, len(rows), size):
+            yield rows[i : i + size]
+
+    return _gen
+
+
 class TestRescoreCompute:
     async def test_falls_back_to_a_thread_when_a_worker_crashes(self):
         from concurrent.futures.process import BrokenProcessPool
@@ -773,15 +784,43 @@ class TestRescoreCompute:
             patch("refresh_service.concurrent.futures.ProcessPoolExecutor", _CrashedPool),
             patch("refresh_service.rescore_chunk", return_value=rescored) as chunk,
         ):
-            result = await refresh_service.rescore_compute([{"id": "tag:a"}], {}, {})
+            result = await refresh_service.rescore_compute(_pages([{"id": "tag:a"}]), 1, {}, {})
 
-        assert result == rescored
+        assert result == (1, rescored)
         chunk.assert_called_once()
 
     async def test_empty_input_returns_empty(self):
         import refresh_service
 
-        assert await refresh_service.rescore_compute([], {}, {}) == []
+        assert await refresh_service.rescore_compute(_pages([]), 0, {}, {}) == (0, [])
+
+    async def test_streams_pages_with_bounded_inflight(self):
+        from unittest.mock import patch
+
+        import refresh_service
+
+        rows = [{"id": f"r{i}"} for i in range(7)]
+        seen: list[int] = []
+
+        def _chunk(page, *_a):
+            seen.append(len(page))
+            return [{"id": r["id"], "score": float(int(r["id"][1:]))} for r in page]
+
+        with (
+            patch("refresh_service._RESCORE_MIN_CHUNK", 1),
+            patch("refresh_service._RESCORE_PAGE", 3),
+            patch("refresh_service._RESCORE_WORKERS", 1),
+            patch(
+                "refresh_service.concurrent.futures.ProcessPoolExecutor",
+                concurrent.futures.ThreadPoolExecutor,
+            ),
+            patch("refresh_service.rescore_chunk", side_effect=_chunk),
+        ):
+            count, out = await refresh_service.rescore_compute(_pages(rows), len(rows), {}, {})
+
+        assert count == 7
+        assert seen == [3, 3, 1]
+        assert [a["id"] for a in out] == [f"r{i}" for i in range(6, -1, -1)]  # score desc
 
     async def test_article_read_during_rescore_stays_out_of_cache(self, db_engine):
         import refresh_service

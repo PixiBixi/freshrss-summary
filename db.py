@@ -13,6 +13,7 @@ import json
 import logging
 import secrets
 import time
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -28,6 +29,7 @@ from sqlalchemy import (
     bindparam,
     delete,
     event,
+    func,
     insert,
     select,
     text,
@@ -305,7 +307,12 @@ def _article_to_row(a: dict[str, Any], now: int) -> dict[str, Any]:
 
 async def save_articles(articles: list[ArticleDict], total_fetched: int) -> set[str]:
     """
-    Replace unread articles with a fresh scored set; purge read articles older than 7 days.
+    Make the unread set match a fresh scored set; purge read articles older than 7 days.
+
+    Unread rows still in the set get their score columns updated in place (one
+    executemany): rewriting every row with its content cost a full table rewrite
+    per rescore. Unread rows missing from the set (below min_score) are deleted,
+    unknown IDs inserted.
 
     Returns the IDs left out because they were marked read since the caller loaded
     them: mark-read is not serialised with a rescore, and re-inserting them would
@@ -313,46 +320,64 @@ async def save_articles(articles: list[ArticleDict], total_fetched: int) -> set[
     """
     now = int(time.time())
     cutoff_read = now - 7 * 86400
-    incoming = [a["id"] for a in articles]
+    t = articles_table
+    incoming = {a["id"]: a for a in articles}
     async with get_engine().begin() as conn:
         previous_unread = {
-            r[0]
-            for r in (
-                await conn.execute(
-                    select(articles_table.c.id).where(articles_table.c.read_at.is_(None))
-                )
-            ).all()
+            r[0] for r in (await conn.execute(select(t.c.id).where(t.c.read_at.is_(None)))).all()
         }
-        # Replace only unread articles (read_at IS NULL)
-        await conn.execute(delete(articles_table).where(articles_table.c.read_at.is_(None)))
-        # Purge read articles older than 7 days
-        await conn.execute(
-            delete(articles_table).where(
-                articles_table.c.read_at.is_not(None),
-                articles_table.c.read_at < cutoff_read,
-            )
-        )
-        # Every unread row is gone, so any incoming ID still present is a read one.
+        await conn.execute(delete(t).where(t.c.read_at.is_not(None), t.c.read_at < cutoff_read))
+        # Not unread but still present: marked read meanwhile.
+        unknown = [i for i in incoming if i not in previous_unread]
         already_read: set[str] = set()
-        for i in range(0, len(incoming), DB_CHUNK_SIZE):
-            chunk = incoming[i : i + DB_CHUNK_SIZE]
+        for i in range(0, len(unknown), DB_CHUNK_SIZE):
+            chunk = unknown[i : i + DB_CHUNK_SIZE]
             already_read.update(
-                r[0]
-                for r in (
-                    await conn.execute(
-                        select(articles_table.c.id).where(articles_table.c.id.in_(chunk))
-                    )
-                ).all()
+                r[0] for r in (await conn.execute(select(t.c.id).where(t.c.id.in_(chunk)))).all()
             )
-        rows = [_article_to_row(a, now) for a in articles if a["id"] not in already_read]
+        dropped = list(previous_unread - incoming.keys())
+        for i in range(0, len(dropped), DB_CHUNK_SIZE):
+            chunk = dropped[i : i + DB_CHUNK_SIZE]
+            await conn.execute(delete(t).where(t.c.id.in_(chunk), t.c.read_at.is_(None)))
+        updates = [
+            {
+                "b_id": a["id"],
+                "b_score": a["score"],
+                "b_topics": json.dumps(a["matched_topics"]),
+                "b_keywords": json.dumps(a["matched_keywords"]),
+                "b_top": a.get("top_topic"),
+            }
+            for a in articles
+            if a["id"] in previous_unread
+        ]
+        if updates:
+            await conn.execute(
+                update(t)
+                # read_at guard: a row marked read since the select keeps its scores.
+                .where(t.c.id == bindparam("b_id"), t.c.read_at.is_(None))
+                .values(
+                    score=bindparam("b_score"),
+                    matched_topics=bindparam("b_topics"),
+                    matched_keywords=bindparam("b_keywords"),
+                    top_topic=bindparam("b_top"),
+                ),
+                updates,
+            )
+        rows = [_article_to_row(incoming[i], now) for i in unknown if i not in already_read]
         if rows:
-            await conn.execute(insert(articles_table), rows)
+            await conn.execute(insert(t), rows)
         # Dropped below min_score: forgotten so a later refresh can bring them back
         # once the weights change, instead of skipping them forever.
-        await _forget_seen_ids(conn, previous_unread - set(incoming))
+        await _forget_seen_ids(conn, set(dropped))
         await _set_meta(conn, "last_refresh", str(now))
         await _set_meta(conn, "total_fetched", str(total_fetched))
-    logger.info("Saved %d articles to DB", len(rows))
+    logger.info(
+        "Saved %d articles to DB (%d updated, %d inserted, %d dropped)",
+        len(updates) + len(rows),
+        len(updates),
+        len(rows),
+        len(dropped),
+    )
     return already_read
 
 
@@ -532,36 +557,58 @@ async def sync_articles(
     return now
 
 
-async def load_for_rescore() -> list[DbArticleRow]:
-    """Load unread articles with full content for re-scoring."""
+async def count_unread_articles() -> int:
     async with get_engine().connect() as conn:
-        rows = (
+        return int(
             (
                 await conn.execute(
-                    select(
-                        articles_table.c.id,
-                        articles_table.c.title,
-                        articles_table.c.url,
-                        articles_table.c.feed_title,
-                        articles_table.c.published,
-                        articles_table.c.content,
-                    ).where(articles_table.c.read_at.is_(None))
+                    select(func.count())
+                    .select_from(articles_table)
+                    .where(articles_table.c.read_at.is_(None))
                 )
-            )
-            .mappings()
-            .all()
+            ).scalar_one()
         )
-    return [
-        {
-            "id": r["id"],
-            "title": r["title"],
-            "url": r["url"],
-            "feed_title": r["feed_title"],
-            "published": r["published"],
-            "content": r["content"] or "",
-        }
-        for r in rows
-    ]
+
+
+async def iter_for_rescore(page_size: int = 2000) -> AsyncIterator[list[DbArticleRow]]:
+    """
+    Unread articles with their content, one page at a time (keyset on id).
+
+    Loading the whole unread set at once held every article's text in memory for
+    the length of a rescore; a page is released once its worker is done with it.
+    """
+    t = articles_table
+    last_id = ""
+    while True:
+        async with get_engine().connect() as conn:
+            rows = (
+                (
+                    await conn.execute(
+                        select(
+                            t.c.id, t.c.title, t.c.url, t.c.feed_title, t.c.published, t.c.content
+                        )
+                        .where(t.c.read_at.is_(None), t.c.id > last_id)
+                        .order_by(t.c.id)
+                        .limit(page_size)
+                    )
+                )
+                .mappings()
+                .all()
+            )
+        if not rows:
+            return
+        last_id = rows[-1]["id"]
+        yield [
+            {
+                "id": r["id"],
+                "title": r["title"],
+                "url": r["url"],
+                "feed_title": r["feed_title"],
+                "published": r["published"],
+                "content": r["content"] or "",
+            }
+            for r in rows
+        ]
 
 
 async def get_scoring_config() -> dict[str, Any] | None:

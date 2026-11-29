@@ -119,19 +119,17 @@ async def _run_fetch(
     return out.new_articles, out.total_fetched, out.batches
 
 
-async def _run_rescore(
-    cfg: ConfigDict, save: bool
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Rescore DB articles like the app does (DB topics and feed weights), optionally save. Returns (raw, rescored)."""
+async def _run_rescore(cfg: ConfigDict, save: bool) -> tuple[int, list[dict[str, Any]]]:
+    """Rescore DB articles like the app does (DB topics and feed weights), optionally save. Returns (rows rescored, rescored)."""
     from refresh_service import compute_rescore, persist_rescore
 
     await _init_db(cfg)
-    raw, rescored, total_fetched = await compute_rescore(cfg)
-    if not raw:
-        return [], []
+    count, rescored, total_fetched = await compute_rescore(cfg)
+    if not count:
+        return 0, []
     if save:
         await persist_rescore(None, rescored, total_fetched)
-    return raw, rescored
+    return count, rescored
 
 
 async def _run_import(
@@ -293,17 +291,17 @@ def cmd_rescore(args: argparse.Namespace, cfg: ConfigDict) -> int:
     min_score = float(cfg.get("scoring", {}).get("min_score", 1.0))
 
     try:
-        raw, rescored = asyncio.run(_run_rescore(cfg, save=not args.dry_run))
+        count, rescored = asyncio.run(_run_rescore(cfg, save=not args.dry_run))
     except Exception as e:
         logger.exception("rescore: failed")
         print(err(f"Rescore failed: {e}"))
         return 1
 
-    if not raw:
+    if not count:
         print(warn("No articles in DB - run fetch first"))
         return 0
 
-    print(info(f"Rescoring {len(raw)} articles..."))
+    print(info(f"Rescoring {count} articles..."))
     print(ok(f"{len(rescored)} articles above min_score={min_score}"))
 
     if args.dry_run:

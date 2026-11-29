@@ -18,7 +18,7 @@ import logging
 import math
 import os
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,14 +27,15 @@ from typing import Any
 from config import ConfigDict, load_config
 from db import (
     clear_pending_sync,
+    count_unread_articles,
     get_bookmarked_ids,
     get_feed_weights,
     get_meta,
     get_or_seed_scoring_config,
     get_pending_sync,
     get_seen_ids,
+    iter_for_rescore,
     load_articles,
-    load_for_rescore,
     save_articles,
     sync_articles,
 )
@@ -307,86 +308,117 @@ _RESCORE_CPUS = _available_cpus()
 # Leave one CPU to the event loop so the UI stays responsive during a rescore.
 _RESCORE_WORKERS = max(1, _RESCORE_CPUS - 1)
 _RESCORE_MIN_CHUNK = 500  # below this, spawning processes costs more than it saves
+_RESCORE_PAGE = 2000  # rows read per DB page; a few pages in flight bound peak memory
+
+
+Pages = Callable[[int], AsyncIterator[list[DbArticleRow]]]
+
+
+async def _map_pages(
+    pages: Pages,
+    page_size: int,
+    submit: Callable[[list[DbArticleRow]], Awaitable[list[ArticleDict]]],
+    max_inflight: int,
+) -> tuple[int, list[ArticleDict]]:
+    """Feed pages to `submit` as they are read, at most `max_inflight` at a time."""
+    count = 0
+    results: list[ArticleDict] = []
+    pending: set[asyncio.Future[list[ArticleDict]]] = set()
+    try:
+        async for page in pages(page_size):
+            count += len(page)
+            pending.add(asyncio.ensure_future(submit(page)))
+            if len(pending) >= max_inflight:
+                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                for d in done:
+                    results.extend(d.result())
+        for r in await asyncio.gather(*pending):
+            results.extend(r)
+    except BaseException:
+        for p in pending:
+            p.cancel()
+        raise
+    return count, results
 
 
 async def rescore_compute(
-    raw: list[DbArticleRow],
+    pages: Pages,
+    total: int,
     cfg: ConfigDict,
     topics_cfg: dict[str, Any],
     feed_weights: dict[str, float] | None = None,
-) -> list[ArticleDict]:
+) -> tuple[int, list[ArticleDict]]:
     """
-    Re-score articles across worker processes.
+    Re-score articles across worker processes. Returns (rows rescored, kept articles).
 
     Scoring is regex-bound and CPython's `re` never releases the GIL, so running
     this through asyncio.to_thread still stalled the event loop for the whole job
     (~4 ms per article, measured). Processes move the work off the loop entirely
     and split it across cores. Falls back to a thread when spawning is impossible
     (restricted container, no /dev/shm) - degraded, but still correct.
+
+    `pages(size)` streams the rows: only a few pages of article text are held at
+    once instead of the whole unread set. `total` (an estimate is fine) sizes the
+    pool.
     """
     scoring_cfg = cfg.get("scoring", {})
     title_weight = int(scoring_cfg.get("title_weight", 3))
     min_score = float(scoring_cfg.get("min_score", 1.0))
-    if not raw:
-        return []  # every article was read meanwhile; chunking below needs one
+    if total <= 0:
+        return 0, []
+    args = (topics_cfg, title_weight, min_score, feed_weights)
 
     # One worker still means one *process*: even without parallelism that keeps the
     # regex work off the event loop, which a thread cannot do.
-    workers = max(1, min(_RESCORE_WORKERS, math.ceil(len(raw) / _RESCORE_MIN_CHUNK)))
-    size = math.ceil(len(raw) / workers)
-    chunks = [raw[i : i + size] for i in range(0, len(raw), size)]
+    workers = max(1, min(_RESCORE_WORKERS, math.ceil(total / _RESCORE_MIN_CHUNK)))
+    page_size = max(_RESCORE_MIN_CHUNK, min(_RESCORE_PAGE, math.ceil(total / workers)))
     loop = asyncio.get_running_loop()
     _t0 = time.perf_counter()
     try:
         with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as pool:
-            results = await asyncio.gather(
-                *(
-                    loop.run_in_executor(
-                        pool, rescore_chunk, c, topics_cfg, title_weight, min_score, feed_weights
-                    )
-                    for c in chunks
-                )
+            count, merged = await _map_pages(
+                pages,
+                page_size,
+                lambda page: loop.run_in_executor(pool, rescore_chunk, page, *args),
+                workers * 2,  # keeps every worker busy while the next page is read
             )
     # BrokenProcessPool (a worker killed, e.g. OOM) is a RuntimeError, not an OSError.
     except (OSError, BrokenProcessPool):
         logger.warning("Process pool unavailable - falling back to a single thread")
-        return await asyncio.to_thread(
-            rescore_chunk, raw, topics_cfg, title_weight, min_score, feed_weights
+        return await _map_pages(
+            pages, page_size, lambda page: asyncio.to_thread(rescore_chunk, page, *args), 1
         )
     elapsed = time.perf_counter() - _t0
     logger.info(
         "Rescored %d articles in %.1fs using %d worker process(es) (%d CPUs visible, %.0f articles/s)",
-        len(raw),
+        count,
         elapsed,
         workers,
         _RESCORE_CPUS,
-        len(raw) / elapsed if elapsed else 0,
+        count / elapsed if elapsed else 0,
     )
     m = _get_metrics()
     m.rescores.inc()
     m.rescore_dur.observe(elapsed)
-    m.rescore_articles.observe(len(raw))
+    m.rescore_articles.observe(count)
     m.rescore_workers.set(workers)
 
-    merged = [a for chunk in results for a in chunk]
     merged.sort(key=lambda a: a["score"], reverse=True)
-    return merged
+    return count, merged
 
 
-async def compute_rescore(
-    cfg: ConfigDict,
-) -> tuple[list[DbArticleRow], list[ArticleDict], int]:
+async def compute_rescore(cfg: ConfigDict) -> tuple[int, list[ArticleDict], int]:
     """Rescore unread DB articles with the active topics and feed weights.
 
-    Returns (raw rows, rescored articles, stored total_fetched). The stored count
-    is FreshRSS's unread total: the number of rows rescored is not a substitute.
+    Returns (rows rescored, rescored articles, stored total_fetched). The stored
+    count is FreshRSS's unread total: the number of rows rescored is not a substitute.
     """
-    raw = await load_for_rescore()
     topics_cfg = await get_or_seed_scoring_config(cfg, DEFAULT_TOPICS)
     feed_weights = await get_feed_weights()
-    rescored = await rescore_compute(raw, cfg, topics_cfg, feed_weights)
+    total = await count_unread_articles()
+    count, rescored = await rescore_compute(iter_for_rescore, total, cfg, topics_cfg, feed_weights)
     total_fetched = int(await get_meta("total_fetched", "0"))
-    return raw, rescored, total_fetched
+    return count, rescored, total_fetched
 
 
 async def persist_rescore(

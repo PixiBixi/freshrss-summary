@@ -47,6 +47,7 @@ from db import (
     add_pending_sync,
     add_snooze,
     clear_pending_sync,
+    count_unread_articles,
     delete_snooze,
     get_all_feed_titles,
     get_due_snoozes,
@@ -59,7 +60,6 @@ from db import (
     list_snoozes,
     load_articles,
     load_articles_by_ids,
-    load_for_rescore,
     load_read_articles,
     set_articles_read,
     set_articles_unread,
@@ -576,7 +576,7 @@ async def rescore() -> dict[str, Any]:
     if cache.is_loading:
         return {"status": "already_loading", "progress": cache.load_progress}
 
-    if not cache.articles and not await load_for_rescore():
+    if not cache.articles and not await count_unread_articles():
         raise HTTPException(
             status_code=400, detail="Aucun article en DB. Lance d'abord un Rafraîchir."
         )
