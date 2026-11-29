@@ -183,66 +183,6 @@ class TestFetchBatch:
         assert cont is None
 
 
-# ── fetch_unread ──────────────────────────────────────────────────────────────
-
-
-class TestFetchUnread:
-    def test_single_batch_no_continuation(self):
-        client = make_client()
-        client._auth_token = "tok"
-        resp = mock_response(json_data={"items": [make_item()]})
-        with patch.object(client._client, "get", return_value=resp):
-            batches = list(client.fetch_unread(batch_size=10, max_batches=5))
-        assert len(batches) == 1
-        assert len(batches[0]) == 1
-
-    def test_stops_on_empty_batch(self):
-        client = make_client()
-        client._auth_token = "tok"
-        resp = mock_response(json_data={"items": []})
-        with patch.object(client._client, "get", return_value=resp):
-            batches = list(client.fetch_unread())
-        assert batches == []
-
-    def test_multiple_batches_follow_continuation(self):
-        client = make_client()
-        client._auth_token = "tok"
-        call_count = 0
-
-        def mock_get(*args, **kwargs):
-            nonlocal call_count
-            call_count += 1
-            if call_count == 1:
-                return mock_response(
-                    json_data={
-                        "items": [make_item()],
-                        "continuation": "page2",
-                    }
-                )
-            return mock_response(json_data={"items": [make_item(id="art2")]})
-
-        with patch.object(client._client, "get", side_effect=mock_get):
-            batches = list(client.fetch_unread(batch_size=10, max_batches=5))
-        assert len(batches) == 2
-
-    def test_respects_max_batches(self):
-        client = make_client()
-        client._auth_token = "tok"
-
-        def always_continue(*args, **kwargs):
-            return mock_response(
-                json_data={
-                    "items": [make_item()],
-                    "continuation": "always",
-                }
-            )
-
-        with patch.object(client._client, "get", side_effect=always_continue) as mock_get:
-            batches = list(client.fetch_unread(batch_size=1, max_batches=3))
-        assert len(batches) == 3
-        assert mock_get.call_count == 3
-
-
 # ── fetch_unread_ids ──────────────────────────────────────────────────────────
 
 

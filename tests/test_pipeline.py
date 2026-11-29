@@ -1,6 +1,6 @@
 """Direct unit tests for the pipeline module.
 
-Tests fetch_and_score_iter and rescore_articles without relying on mocks
+Tests fetch_and_score_incremental_iter and rescore_articles without relying on mocks
 of higher-level wrappers in app.py or cli.py.
 """
 
@@ -9,7 +9,6 @@ from unittest.mock import MagicMock, patch
 from models import Article, ArticleDict
 from pipeline import (
     fetch_and_score_incremental_iter,
-    fetch_and_score_iter,
     rescore_articles,
 )
 from scorer import TopicConfig
@@ -48,72 +47,6 @@ def _make_raw_article(**overrides) -> ArticleDict:
     }
     base.update(overrides)
     return base
-
-
-# ---------------------------------------------------------------------------
-# fetch_and_score_iter
-# ---------------------------------------------------------------------------
-
-
-class TestFetchAndScoreIter:
-    def test_yields_batches_from_client(self):
-        """Generator yields (scored_articles, cumulative_count) for each batch."""
-        article = Article(
-            id="1",
-            title="kubernetes deployment",
-            url="http://example.com",
-            content="kubernetes k8s cluster",
-            summary="",
-            feed_title="Tech",
-            published=1700000000,
-        )
-        mock_client = MagicMock()
-        mock_client.fetch_unread.return_value = [[article]]
-        mock_client.__enter__ = MagicMock(return_value=mock_client)
-        mock_client.__exit__ = MagicMock(return_value=False)
-
-        with patch("pipeline.FreshRSSClient", return_value=mock_client):
-            results = list(fetch_and_score_iter(_MINIMAL_CFG, _TOPICS))
-
-        assert len(results) == 1
-        batch, total = results[0]
-        assert total == 1
-        assert isinstance(batch, list)
-
-    def test_empty_feed_yields_nothing(self):
-        """When client returns no batches, generator is empty."""
-        mock_client = MagicMock()
-        mock_client.fetch_unread.return_value = []
-        mock_client.__enter__ = MagicMock(return_value=mock_client)
-        mock_client.__exit__ = MagicMock(return_value=False)
-
-        with patch("pipeline.FreshRSSClient", return_value=mock_client):
-            results = list(fetch_and_score_iter(_MINIMAL_CFG, _TOPICS))
-
-        assert results == []
-
-    def test_cumulative_count_accumulates_across_batches(self):
-        """Total fetched count accumulates correctly across multiple batches."""
-        article = Article(
-            id="1",
-            title="kubernetes",
-            url="http://a.com",
-            content="k8s",
-            summary="",
-            feed_title="Blog",
-            published=1700000000,
-        )
-        mock_client = MagicMock()
-        mock_client.fetch_unread.return_value = [[article, article], [article]]
-        mock_client.__enter__ = MagicMock(return_value=mock_client)
-        mock_client.__exit__ = MagicMock(return_value=False)
-
-        with patch("pipeline.FreshRSSClient", return_value=mock_client):
-            results = list(fetch_and_score_iter(_MINIMAL_CFG, _TOPICS))
-
-        assert len(results) == 2
-        assert results[0][1] == 2  # first batch: 2 articles
-        assert results[1][1] == 3  # second batch: cumulative 3
 
 
 # ---------------------------------------------------------------------------

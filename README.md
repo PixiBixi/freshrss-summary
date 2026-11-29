@@ -145,7 +145,6 @@ server:
 
 fetch:
   batch_size: 1000    # articles per FreshRSS API call
-  max_batches: 10     # max 10,000 unread articles fetched
   max_unread_ids: 50000  # cap on unread IDs listed per refresh; IDs past it are treated as read (WARNING logged)
 
 scoring:
@@ -490,7 +489,7 @@ Tests need no network or FreshRSS access.
 |--------|---------|
 | `test_scorer.py` | `_strip_html`, `TopicConfig`, `build_topics`, `score_article`, `score_articles`, `analyze_favorites`, `ScoredArticle.to_dict`, feed weight multiplier |
 | `test_db.py` | Save/load roundtrip, soft-delete, bookmarks, users, pending sync outbox, `load_for_rescore`, `get_scoring_config`, `set_scoring_config`, feed weights |
-| `test_freshrss_client.py` | `_parse_item`, login, `_fetch_batch`, `fetch_unread`, `mark_as_read`, context manager |
+| `test_freshrss_client.py` | `_parse_item`, login, `_fetch_batch`, `fetch_unread_ids`, `mark_as_read`, context manager |
 | `test_app.py` | Password hashing, `load_config`, `Cache.populate` |
 | `test_cli.py` | `load_config`, ANSI helpers |
 

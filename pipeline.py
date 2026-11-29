@@ -39,48 +39,6 @@ def rescore_chunk(
     return [strip_content(a) for a in scored]
 
 
-def fetch_and_score_iter(
-    cfg: dict[str, Any],
-    topics: list[TopicConfig],
-    feed_weights: dict[str, float] | None = None,
-) -> Iterator[tuple[list[ArticleDict], int]]:
-    """
-    Generator: fetch unread articles in batches, score each batch.
-
-    Yields (scored_batch, cumulative_total_fetched) for each batch so callers
-    can report progress incrementally. Runs synchronously - use asyncio.to_thread
-    when calling from an async context.
-
-    Args:
-        cfg: full config dict (must contain freshrss and fetch sub-keys).
-        topics: pre-built TopicConfig list from build_topics().
-        feed_weights: optional per-feed score multipliers.
-    """
-    fr_cfg = cfg["freshrss"]
-    fetch_cfg = cfg.get("fetch", {})
-    scoring_cfg = cfg.get("scoring", {})
-    batch_size = int(fetch_cfg.get("batch_size", 1000))
-    max_batches = int(fetch_cfg.get("max_batches", 10))
-    title_weight = int(scoring_cfg.get("title_weight", 3))
-    min_score = float(scoring_cfg.get("min_score", 1.0))
-    total_fetched = 0
-
-    with FreshRSSClient(fr_cfg["url"], fr_cfg["username"], fr_cfg["api_password"]) as client:
-        for batch in client.fetch_unread(batch_size=batch_size, max_batches=max_batches):
-            total_fetched += len(batch)
-            scored = [
-                sa.to_dict()
-                for sa in score_articles(
-                    batch,
-                    topics,
-                    title_weight=title_weight,
-                    min_score=min_score,
-                    feed_weights=feed_weights,
-                )
-            ]
-            yield scored, total_fetched
-
-
 class IncrementalBatch(NamedTuple):
     """One chunk produced by fetch_and_score_incremental_iter."""
 

@@ -30,7 +30,6 @@ server:
 
 fetch:
   batch_size: 1000      # Articles fetched per FreshRSS API call
-  max_batches: 10       # Max batches (= max 10 000 unread fetched)
   max_unread_ids: 50000 # Cap on unread IDs listed per refresh (FETCH_MAX_UNREAD_IDS); IDs past it are treated as read
 
 # ── Telegram digest ──────────────────────────────────────────────────────────

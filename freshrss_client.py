@@ -4,7 +4,6 @@ import html
 import logging
 import threading
 import urllib.parse
-from collections.abc import Generator
 from typing import Any
 
 import httpx
@@ -101,31 +100,6 @@ class FreshRSSClient:
         next_continuation = data.get("continuation")
 
         return articles, next_continuation
-
-    def fetch_unread(
-        self, batch_size: int = 1000, max_batches: int = 10
-    ) -> Generator[list[Article], None, None]:
-        """
-        Yield batches of unread articles.
-        Fetches up to max_batches * batch_size articles total.
-        """
-        continuation = None
-        for batch_num in range(max_batches):
-            articles, continuation = self._fetch_batch(continuation, batch_size)
-
-            if not articles:
-                break
-
-            logger.info(
-                "Batch %d: %d articles (continuation=%s)",
-                batch_num + 1,
-                len(articles),
-                bool(continuation),
-            )
-            yield articles
-
-            if not continuation:
-                break
 
     def fetch_unread_ids(self, max_items: int = 50_000) -> set[str]:
         """Fetch all unread article IDs - lightweight, no content payload."""
