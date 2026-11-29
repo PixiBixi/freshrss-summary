@@ -52,14 +52,17 @@ function _requireAuth() {
 
 function _applyStatus(s) {
   state.lastRefresh = s.last_refresh || null;
+  state.serverRefresh = s.last_refresh || null;
   state.syncError = s.is_loading ? null : (s.error || null);
   if (Array.isArray(s.all_topics)) state.allTopics = s.all_topics;
 }
 
 let _loadCtl = null;
 
-async function loadArticles() {
+// keepSel: the cursor follows the selected article instead of its index (background reload).
+async function loadArticles({ keepSel = false } = {}) {
   if (_loadCtl) _loadCtl.abort();
+  const selId = keepSel ? currentArticle()?.id : null;
   const ctl = _loadCtl = new AbortController();
   try {
     const params = new URLSearchParams({ days: state.days, limit: 0 });
@@ -84,6 +87,12 @@ async function loadArticles() {
       const status = await fetchStatus({ signal: ctl.signal });
       if (!ctl.signal.aborted) _applyStatus(status);
     } catch { /* last-refresh label is cosmetic */ }
+    if (selId) {
+      recompute();
+      const ix = _view.list.findIndex(a => a.id === selId);
+      if (ix >= 0) { state.sel = ix; state.shown = Math.max(state.shown, ix + 1); }
+      else if (state.open === selId) state.open = null;
+    }
     render();
   } catch (e) {
     if (e.name === 'AbortError' || ctl !== _loadCtl) return;
@@ -296,6 +305,7 @@ function triggerRefresh() {
         closeStream();
         state.lastRefresh = Math.floor(Date.now() / 1000); state.syncError = null;
         render();
+        fetchStatus().then(_applyStatus).catch(() => {});
         toastSuccess(event.total_fetched === 0
           ? t('toast.noUnread')
           : t('toast.relevant', { n: event.count }));

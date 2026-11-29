@@ -104,6 +104,9 @@ const I18N = {
     'cfg.footer': '{t} topics · {k} mots-clés · {f} flux ajustés',
     'cfg.cancel': 'Annuler', 'cfg.save': 'Enregistrer et re-scorer', 'cfg.saved': 'Config enregistrée, re-score en cours…',
     'toast.busyFollow': 'Synchro déjà en cours, suivi…', 'toast.lostFollow': 'Connexion interrompue, suivi de la synchro…', 'menu.sort': 'Trier par',
+    'sort.asc': 'croissant', 'sort.desc': 'décroissant', 'pal.gSort': 'Tri',
+    'pal.sort': 'Trier par : {c}', 'pal.sortReverse': "Inverser l'ordre de tri", 'help.touch': 'Tactile',
+    'help.swipeLeft': 'Glisser une ligne à gauche : ack', 'help.swipeRight': 'Glisser une ligne à droite : snooze (demain 8 h)',
   },
   en: {
     'a11y.skip': 'Skip to articles',
@@ -199,6 +202,9 @@ const I18N = {
     'cfg.footer': '{t} topics · {k} keywords · {f} feeds adjusted',
     'cfg.cancel': 'Cancel', 'cfg.save': 'Save and rescore', 'cfg.saved': 'Settings saved, rescoring…',
     'toast.busyFollow': 'Sync already running, following it…', 'toast.lostFollow': 'Connection lost, following the sync…', 'menu.sort': 'Sort by',
+    'sort.asc': 'ascending', 'sort.desc': 'descending', 'pal.gSort': 'Sort',
+    'pal.sort': 'Sort by: {c}', 'pal.sortReverse': 'Reverse sort order', 'help.touch': 'Touch',
+    'help.swipeLeft': 'Swipe a row left: ack', 'help.swipeRight': 'Swipe a row right: snooze (tomorrow 8am)',
   },
   de: {
     'a11y.skip': 'Zu den Artikeln springen',
@@ -294,6 +300,9 @@ const I18N = {
     'cfg.footer': '{t} Themen · {k} Stichwörter · {f} Feeds angepasst',
     'cfg.cancel': 'Abbrechen', 'cfg.save': 'Speichern und neu bewerten', 'cfg.saved': 'Einstellungen gespeichert, Neubewertung läuft…',
     'toast.busyFollow': 'Sync läuft bereits, wird verfolgt…', 'toast.lostFollow': 'Verbindung unterbrochen, Sync wird verfolgt…', 'menu.sort': 'Sortieren nach',
+    'sort.asc': 'aufsteigend', 'sort.desc': 'absteigend', 'pal.gSort': 'Sortierung',
+    'pal.sort': 'Sortieren nach: {c}', 'pal.sortReverse': 'Sortierreihenfolge umkehren', 'help.touch': 'Touch',
+    'help.swipeLeft': 'Zeile nach links wischen: bestätigen', 'help.swipeRight': 'Zeile nach rechts wischen: zurückstellen (morgen 8 Uhr)',
   },
   es: {
     'a11y.skip': 'Ir a los artículos',
@@ -389,6 +398,9 @@ const I18N = {
     'cfg.footer': '{t} temas · {k} palabras clave · {f} feeds ajustados',
     'cfg.cancel': 'Cancelar', 'cfg.save': 'Guardar y repuntuar', 'cfg.saved': 'Configuración guardada, repuntuando…',
     'toast.busyFollow': 'Sync ya en curso, siguiéndola…', 'toast.lostFollow': 'Conexión interrumpida, siguiendo la sync…', 'menu.sort': 'Ordenar por',
+    'sort.asc': 'ascendente', 'sort.desc': 'descendente', 'pal.gSort': 'Orden',
+    'pal.sort': 'Ordenar por: {c}', 'pal.sortReverse': 'Invertir el orden', 'help.touch': 'Táctil',
+    'help.swipeLeft': 'Deslizar una fila a la izquierda: confirmar', 'help.swipeRight': 'Deslizar una fila a la derecha: posponer (mañana 8 h)',
   },
   it: {
     'a11y.skip': 'Vai agli articoli',
@@ -484,6 +496,9 @@ const I18N = {
     'cfg.footer': '{t} topic · {k} parole chiave · {f} feed modificati',
     'cfg.cancel': 'Annulla', 'cfg.save': 'Salva e ricalcola', 'cfg.saved': 'Configurazione salvata, ricalcolo in corso…',
     'toast.busyFollow': 'Sync già in corso, la seguo…', 'toast.lostFollow': 'Connessione interrotta, seguo la sync…', 'menu.sort': 'Ordina per',
+    'sort.asc': 'crescente', 'sort.desc': 'decrescente', 'pal.gSort': 'Ordinamento',
+    'pal.sort': 'Ordina per: {c}', 'pal.sortReverse': "Inverti l'ordinamento", 'help.touch': 'Touch',
+    'help.swipeLeft': 'Scorri una riga a sinistra: conferma', 'help.swipeRight': 'Scorri una riga a destra: posticipa (domani alle 8)',
   },
   pt: {
     'a11y.skip': 'Ir para os artigos',
@@ -579,6 +594,9 @@ const I18N = {
     'cfg.footer': '{t} tópicos · {k} palavras-chave · {f} feeds ajustados',
     'cfg.cancel': 'Cancelar', 'cfg.save': 'Guardar e repontuar', 'cfg.saved': 'Configuração guardada, a repontuar…',
     'toast.busyFollow': 'Sync já em curso, a acompanhar…', 'toast.lostFollow': 'Ligação interrompida, a acompanhar a sync…', 'menu.sort': 'Ordenar por',
+    'sort.asc': 'crescente', 'sort.desc': 'decrescente', 'pal.gSort': 'Ordenação',
+    'pal.sort': 'Ordenar por: {c}', 'pal.sortReverse': 'Inverter a ordem', 'help.touch': 'Tátil',
+    'help.swipeLeft': 'Deslizar uma linha para a esquerda: confirmar', 'help.swipeRight': 'Deslizar uma linha para a direita: adiar (amanhã às 8h)',
   },
 };
 

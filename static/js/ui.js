@@ -87,6 +87,7 @@ function setDays(n) {
 }
 
 function setSort(k) {
+  if (!SORTS[k]) return;
   if (state.sortKey === k) state.sortDir = -state.sortDir;
   else { state.sortKey = k; state.sortDir = (k === 'burn' || k === 'age') ? -1 : 1; }
   lsSet('freshrss-sort', `${state.sortKey}:${state.sortDir}`);
@@ -159,17 +160,145 @@ function command(c) {
     case 'density': setDensity(document.documentElement.dataset.density === 'scan' ? 'read' : 'scan'); break;
     case 'theme': setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); break;
     case 'menu-open': state.menu = true; renderMenu(); break;
+    case 'sortrev': setSort(state.sortKey); break;
   }
 }
 
 function _closeMenu() { if (state.menu) { state.menu = false; state.rescoreArm = false; renderMenu(); } }
 
 function _articleAction(act, id) {
-  if (act === 'ack') markSingleAsRead(id);
-  else if (act === 'bm') toggleBookmark(id);
-  else if (act === 'sn') snoozeArticle(id);
-  else if (act === 'unack') markUnread([id]);
-  else if (act === 'wake') cancelSnooze(id);
+  if (act === 'ack') return markSingleAsRead(id);
+  if (act === 'bm') return toggleBookmark(id);
+  if (act === 'sn') return snoozeArticle(id);
+  if (act === 'unack') return markUnread([id]);
+  if (act === 'wake') return cancelSnooze(id);
+}
+
+// ── Swipe on touch rows ────────────────────────────────────────────────
+// Left = ack, right = snooze (server default: tomorrow 08:00, undo in the toast).
+// The axis is locked after SWIPE_LOCK px so vertical scrolling is never hijacked;
+// touches near the screen edges are left to the iOS back gesture.
+const SWIPE_LOCK = 10, SWIPE_EDGE = 24;
+let _swipe = null, _swipeEndedAt = 0;
+
+function _swipeAllowed(row) {
+  // Rows already read (dimmed after scroll auto-read) are gone from the server cache.
+  if (!state.authenticated || !row || row.classList.contains('leaving') || row.classList.contains('read')) return false;
+  if (state.view !== 'triage' && state.view !== 'bm') return false;
+  const a = state.articles.find(x => x.id === row.dataset.id);
+  return !!a && !a._stub;
+}
+
+function _swipeThreshold(s) { return Math.min(120, s.w * 0.35); }
+
+function _swipeReset(row) {
+  row.classList.remove('dragging', 'armed', 'committing');
+  row.style.setProperty('--sx', '0px');
+  setTimeout(() => {
+    if (row.classList.contains('dragging')) return;
+    row.classList.remove('swiping', 'sw-l', 'sw-r');
+    row.style.removeProperty('--sx'); row.style.removeProperty('--sp');
+  }, 220);
+}
+
+function _onTouchStart(e) {
+  if (e.touches.length !== 1) { if (_swipe?.axis === 'x') _swipeReset(_swipe.row); _swipe = null; return; }
+  const tch = e.touches[0], row = e.target.closest('.row[data-id]');
+  if (!_swipeAllowed(row) || tch.clientX < SWIPE_EDGE || tch.clientX > window.innerWidth - SWIPE_EDGE) return;
+  _swipe = { row, id: row.dataset.id, x0: tch.clientX, y0: tch.clientY, dx: 0, axis: null, w: row.offsetWidth };
+}
+
+function _onTouchMove(e) {
+  const s = _swipe;
+  if (!s) return;
+  const tch = e.touches[0], dx = tch.clientX - s.x0, dy = tch.clientY - s.y0;
+  if (!s.axis) {
+    if (Math.abs(dx) < SWIPE_LOCK && Math.abs(dy) < SWIPE_LOCK) return;
+    s.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+    if (s.axis === 'y') { _swipe = null; return; }
+    s.row.dataset.swl = t('act.ack'); s.row.dataset.swr = t('act.snooze');
+    s.row.classList.add('swiping', 'dragging');
+  }
+  if (e.cancelable) e.preventDefault();
+  s.dx = dx;
+  const p = Math.min(Math.abs(dx) / _swipeThreshold(s), 1);
+  s.row.style.setProperty('--sx', dx + 'px');
+  s.row.style.setProperty('--sp', p.toFixed(2));
+  s.row.classList.toggle('sw-l', dx < 0);
+  s.row.classList.toggle('sw-r', dx > 0);
+  s.row.classList.toggle('armed', p >= 1);
+}
+
+function _onTouchEnd() {
+  const s = _swipe;
+  _swipe = null;
+  if (!s || s.axis !== 'x') return;
+  _swipeEndedAt = Date.now();
+  const row = s.row;
+  if (Math.abs(s.dx) < _swipeThreshold(s)) { _swipeReset(row); return; }
+  row.classList.remove('dragging');
+  row.classList.add('committing');
+  row.style.setProperty('--sx', (s.dx < 0 ? -s.w : s.w) + 'px');
+  const delay = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180;
+  setTimeout(async () => {
+    await _articleAction(s.dx < 0 ? 'ack' : 'sn', s.id);
+    if (document.contains(row)) _swipeReset(row);
+  }, delay);
+}
+
+function _onTouchCancel() {
+  if (_swipe?.axis === 'x') _swipeReset(_swipe.row);
+  _swipe = null;
+}
+
+function initSwipe(el) {
+  el.addEventListener('touchstart', _onTouchStart, { passive: true });
+  el.addEventListener('touchmove', _onTouchMove, { passive: false });
+  el.addEventListener('touchend', _onTouchEnd);
+  el.addEventListener('touchcancel', _onTouchCancel);
+}
+
+// ── Status poll ────────────────────────────────────────────────────────
+// A scheduled refresh on the server moves last_refresh: reload the list in place.
+// Paused while the page is hidden, run at once when it comes back.
+const STATUS_POLL_MS = 60000;
+let _statusTimer = null;
+
+async function _pollStatus() {
+  try {
+    const prev = state.serverRefresh;
+    const s = await fetchStatus();
+    const moved = prev !== undefined && s.last_refresh && s.last_refresh !== prev;
+    const busy = s.is_loading || state.syncing || state.pollInterval || _refreshES || _swipe;
+    _applyStatus(s);
+    if (moved && busy) state.serverRefresh = prev;  // retried next tick
+    if (moved && !busy) await reloadKeepingPlace();
+    else renderSummary();
+  } catch { /* retried next tick */ }
+}
+
+function _startStatusPoll() { if (!_statusTimer) _statusTimer = setInterval(_pollStatus, STATUS_POLL_MS); }
+
+function _stopStatusPoll() { clearInterval(_statusTimer); _statusTimer = null; }
+
+// Keeps the selected article and the first row on screen where they were. Rows that land
+// above it were never seen: they are kept out of scroll auto-read until they show up.
+async function reloadKeepingPlace() {
+  const list = byId('list');
+  const listTop = list.getBoundingClientRect().top + (list.querySelector('.head')?.offsetHeight || 0);
+  const rows = [...list.querySelectorAll('.row[data-id]')];
+  const before = new Set(rows.map(r => r.dataset.id));
+  const anchor = list.scrollTop > 0 ? rows.find(r => r.getBoundingClientRect().bottom > listTop) : null;
+  const anchorOff = anchor ? anchor.getBoundingClientRect().top - listTop : 0;
+  await loadArticles({ keepSel: true });
+  const a = anchor && rowEl(anchor.dataset.id);
+  if (!a) return;
+  for (const r of list.querySelectorAll('.row[data-id]')) {
+    if (r === a) break;
+    if (!before.has(r.dataset.id)) _autoReadSkip.add(r.dataset.id);
+  }
+  list.scrollTop += a.getBoundingClientRect().top - listTop - anchorOff;
+  _lastListTop = list.scrollTop;
 }
 
 // ── Modal layer ────────────────────────────────────────────────────────
@@ -196,8 +325,7 @@ function _modalHead(id, titleKey) {
 }
 
 // Tab stays inside the open dialog.
-function _trapFocus(e) {
-  const dlg = document.querySelector('#layer [role="dialog"]');
+function _trapFocus(e, dlg = document.querySelector('#layer [role="dialog"]')) {
   if (!dlg) return;
   const f = [...dlg.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(x => !x.disabled && x.offsetParent);
   if (!f.length) return;
@@ -251,6 +379,7 @@ const HELP_KEYS = [
   ['help.triage'], ['m', 'help.ack'], ['Shift M', 'help.ackAll'], ['u', 'help.undo'], ['s', 'help.snooze'], ['b', 'help.bookmark'],
   ['help.filters'], ['/', 'help.search'], ['1 / 2 / 3', 'help.sev'], ['0', 'help.reset'],
   ['help.display'], ['⌘K', 'help.palette'], ['v', 'help.density'], ['p', 'help.pin'], ['[', 'help.sidebar'], ['r', 'help.sync'], ['?', 'help.help'],
+  ['help.touch'], ['←', 'help.swipeLeft'], ['→', 'help.swipeRight'],
 ];
 
 function openHelp() {
@@ -276,6 +405,8 @@ function _paletteCommands() {
     ['pal.gAccount', 'btn.changePassword', '', 'pwd', true], ['pal.gAccount', 'menu.shortcuts', '?', 'help'],
     ['pal.gAccount', state.authenticated ? 'btn.logout' : 'btn.login', '', state.authenticated ? 'logout' : 'login'],
   ].filter(x => state.authenticated || !x[4]).map(x => [t(x[0]), t(x[1]), x[2], x[3]]);
+  for (const [k, lk] of SORT_OPTS) c.push([t('pal.gSort'), t('pal.sort', { c: t(lk) }), '', 'sort:' + k]);
+  c.push([t('pal.gSort'), t('pal.sortReverse'), '', 'sortrev']);
   for (const [name] of topicCounts()) c.push([t('pal.gTopics'), t('pal.topic', { t: name }), '', 't:' + name]);
   return c;
 }
@@ -331,6 +462,7 @@ function _runPalette(i) {
   if (id.startsWith('v:')) { setView(id.slice(2)); return; }
   if (id.startsWith('sev:')) { setFilter({ sev: id.slice(4) }); return; }
   if (id.startsWith('d:')) { setDays(+id.slice(2)); return; }
+  if (id.startsWith('sort:')) { if (state.sortKey !== id.slice(5)) setSort(id.slice(5)); return; }
   if (id.startsWith('t:')) { if (state.view !== 'triage') setView('triage'); setFilter({ topic: id.slice(2) }); return; }
   command(id);
 }
@@ -451,6 +583,7 @@ async function saveScoringConfig() {
 
 // ── Delegated events (no inline JS built from data) ────────────────────
 function _onClick(e) {
+  if (Date.now() - _swipeEndedAt < 400 && e.target.closest('.row')) return;
   const tgt = e.target.closest('button, a[data-cmd], [data-i], [data-side], [data-ovl]');
   if (state.menu && !e.target.closest('#menu-pop') && !e.target.closest('#menu-btn')) _closeMenu();
   if (!tgt) return;
@@ -560,6 +693,7 @@ function _onKeydown(e) {
     if (M.kind === 'pwd' && e.key === 'Enter') { e.preventDefault(); savePwd(); }
     return;
   }
+  if (e.key === 'Tab' && byId('panel').getAttribute('role') === 'dialog') { _trapFocus(e, byId('panel')); return; }
   if (e.target.matches?.('input, select, textarea')) { if (e.key === 'Escape') e.target.blur(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const l = visibleList(), cur = l[state.sel], k = e.key;
@@ -599,7 +733,9 @@ document.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('change', _onChange);
   document.addEventListener('keydown', _onKeydown);
   window.matchMedia('(min-width: 1100px)').addEventListener('change', renderPanel);
+  window.addEventListener('popstate', onPanelPopState);
   initReadTracking(byId('list'));
+  initSwipe(byId('list'));
 
   fetchMe();
   applyI18n();
@@ -612,7 +748,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }).catch(() => {}).finally(loadArticles);
 
-  setInterval(async () => {
-    try { _applyStatus(await fetchStatus()); renderSummary(); } catch { /* retried next tick */ }
-  }, 60000);
+  if (!document.hidden) _startStatusPoll();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) _stopStatusPoll();
+    else { _pollStatus(); _startStatusPoll(); }
+  });
 });

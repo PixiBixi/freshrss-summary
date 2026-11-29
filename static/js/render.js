@@ -117,6 +117,9 @@ const SORTS = {
   age: a => a.published || 0,
 };
 
+// Sort keys and their column labels, for the mobile menu and the palette.
+const SORT_OPTS = [['burn', 'col.burn'], ['title', 'col.title'], ['topic', 'col.topic'], ['feed', 'col.feed'], ['age', 'col.age']];
+
 function isFiltered() { return !!(state.topic || state.search || state.minScore || state.sev); }
 
 // Recomputed once per render: `base` ignores the severity filter (summary counts).
@@ -410,7 +413,7 @@ function _readerHtml(a, l) {
     + `<button type="button" class="btn ghost ico" data-cmd="next" aria-label="${esc(t('reader.next'))}">${ic('down')}</button>${close}</span></div>`
     + `<div class="rd"><div class="rd-kicker"><span class="pill ${s}">${SEV_LABEL[s]} · ${esc(t('reader.burn'))} ${burn(a.score)}</span>`
     + `${topTopic(a) ? `<span>${esc(topTopic(a))}</span>` : ''}${sn ? `<span>· ${esc(t('reader.snoozedUntil', { when: fmtWhen(sn.snooze_until) }))}</span>` : ''}</div>`
-    + `<h2 id="rd-title">${esc(a.title)}</h2>${by ? `<div class="rd-by">${by}</div>` : ''}`
+    + `<h2 id="rd-title" tabindex="-1">${esc(a.title)}</h2>${by ? `<div class="rd-by">${by}</div>` : ''}`
     + `<div class="rd-actions">${acts}</div>`
     + (a.summary ? `<p class="rd-sum">${esc(a.summary)}</p>` : '')
     + `<div class="rd-sec"><h3>${esc(t('reader.signal'))}</h3>${_signal(a)}</div>`
@@ -422,12 +425,58 @@ function _panelVisible() {
   return !!state.open || (state.pin && window.matchMedia('(min-width: 1100px)').matches);
 }
 
+// Overlay unless pinned on a wide screen: then it is a modal dialog with its own focus.
+function _panelIsDialog() {
+  return !!state.open && !(state.pin && window.matchMedia('(min-width: 1100px)').matches);
+}
+
+function _focusKey(el) {
+  if (el.id) return '#' + CSS.escape(el.id);
+  for (const k of ['cmd', 'act']) if (el.dataset[k]) return `[data-${k}="${CSS.escape(el.dataset[k])}"]`;
+  return el.hasAttribute('data-close') ? '[data-close]' : null;
+}
+
+let _panelFor = null;  // article shown in the dialog, focused back in the list on close
+
 function renderPanel() {
   const p = byId('panel');
-  const visible = _panelVisible();
+  const visible = _panelVisible(), dialog = _panelIsDialog();
+  const had = p.contains(document.activeElement), key = had ? _focusKey(document.activeElement) : null;
   p.classList.toggle('open', !!state.open);
   p.inert = !visible;
   p.innerHTML = visible ? _readerHtml(currentArticle(), visibleList()) : '';
+  if (dialog) {
+    p.setAttribute('role', 'dialog'); p.setAttribute('aria-modal', 'true');
+    if (byId('rd-title')) p.setAttribute('aria-labelledby', 'rd-title'); else p.removeAttribute('aria-labelledby');
+  } else ['role', 'aria-modal', 'aria-labelledby'].forEach(a => p.removeAttribute(a));
+
+  const restore = key && p.querySelector(key);
+  if (dialog && !_panelFor) (byId('rd-title') || p.querySelector('[data-close]'))?.focus({ preventScroll: true });
+  else if (restore) restore.focus({ preventScroll: true });
+  else if (!dialog && _panelFor && (had || document.activeElement === document.body)) {
+    (rowEl(_panelFor) || byId('list')).focus({ preventScroll: true });
+  }
+  _panelFor = dialog ? currentArticle()?.id || state.open : null;
+  _syncPanelHistory();
+}
+
+// Mobile: the open reader owns a history entry, so the iOS back swipe closes it.
+let _panelHist = false, _histSkip = 0;
+
+function _syncPanelHistory() {
+  const want = _panelIsDialog() && window.matchMedia('(max-width: 860px)').matches;
+  if (want && !_panelHist) { history.pushState({ panel: true }, ''); _panelHist = true; }
+  else if (!want && _panelHist) {
+    _panelHist = false;
+    if (history.state?.panel) { _histSkip++; history.back(); }
+  }
+}
+
+function onPanelPopState() {
+  if (_histSkip) { _histSkip--; return; }
+  if (!_panelHist) return;
+  _panelHist = false;
+  state.open = null; renderPanel();
 }
 
 // ── Overflow menu ──────────────────────────────────────────────────────
@@ -440,7 +489,15 @@ function renderMenu() {
   if (!state.menu) { pop.innerHTML = ''; return; }
   const r = document.documentElement, d = r.dataset.density, th = r.dataset.theme, acc = lsGet('accent');
   const seg = (attr, opts, cur) => `<div class="seg">${opts.map(([v, k]) => `<button type="button" data-${attr}="${v}" aria-pressed="${cur === v}">${esc(t(k))}</button>`).join('')}</div>`;
-  let h = `<div class="sec"><div class="inline"><span>${esc(t('menu.density'))}</span>${seg('dens', [['scan', 'dens.scan'], ['read', 'dens.read']], d)}</div>`
+  // Sort lives in the column headers, hidden on small screens: offer it here instead.
+  const dir = state.sortDir < 0 ? ['↓', 'sort.desc'] : ['↑', 'sort.asc'];
+  let h = `<div class="sec mob"><div class="lbl">${esc(t('menu.sort'))}</div><div class="sorts">`
+    + SORT_OPTS.map(([k, lk]) => {
+      const on = state.sortKey === k, label = k === 'age' && state.view === 'sn' ? 'col.reminder' : lk;
+      return `<button type="button" class="it" role="menuitemradio" aria-checked="${on}" data-sort="${k}">${esc(t(label))}`
+        + (on ? `<span class="k" aria-hidden="true">${dir[0]}</span><span class="sr">${esc(t(dir[1]))}</span>` : '') + '</button>';
+    }).join('') + '</div></div>';
+  h += `<div class="sec"><div class="inline"><span>${esc(t('menu.density'))}</span>${seg('dens', [['scan', 'dens.scan'], ['read', 'dens.read']], d)}</div>`
     + `<div class="inline"><span>${esc(t('menu.theme'))}</span>${seg('theme', [['light', 'theme.light'], ['dark', 'theme.dark']], th)}</div>`
     + `<div class="inline"><span>${esc(t('menu.accent'))}</span><div class="swatches">`
     + ACCENT_SWATCHES.map(c => `<button type="button" data-accent="${c || ''}" aria-pressed="${(c || null) === acc}" aria-label="${esc(c ? t('menu.accentN', { c }) : t('menu.accentDefault'))}" style="background:${c || 'var(--text)'}"></button>`).join('')
