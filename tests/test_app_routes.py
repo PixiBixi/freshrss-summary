@@ -389,7 +389,7 @@ class TestRefreshStream:
                 return_value=iter([IncrementalBatch([article], set(), 1, [article["id"]])]),
             ),
             patch(
-                "refresh_service.load_config",
+                "refresh_service.get_config",
                 return_value={
                     "freshrss": {"url": "http://x", "username": "u", "api_password": "p"}
                 },
@@ -429,7 +429,7 @@ class TestRefreshStream:
                 side_effect=RuntimeError("fetch failed"),
             ),
             patch(
-                "refresh_service.load_config",
+                "refresh_service.get_config",
                 return_value={
                     "freshrss": {"url": "http://x", "username": "u", "api_password": "p"}
                 },
@@ -715,7 +715,7 @@ def _refresh_patches(batches):
     )
     stack.enter_context(
         patch(
-            "refresh_service.load_config",
+            "refresh_service.get_config",
             return_value={"freshrss": {"url": "http://x", "username": "u", "api_password": "p"}},
         )
     )
@@ -893,7 +893,7 @@ class TestMarkUnread:
         client_mock = MagicMock()
         try:
             with (
-                patch("app.load_config", return_value={}),
+                patch("app.get_config", return_value={}),
                 patch("app._shared_freshrss_client", return_value=client_mock),
             ):
                 resp = await authed_client_no_ratelimit.post(
@@ -914,7 +914,7 @@ class TestMarkUnread:
     async def test_not_configured(self, authed_client_no_ratelimit, db_engine):
         from unittest.mock import patch
 
-        with patch("app.load_config", side_effect=RuntimeError("no creds")):
+        with patch("app.get_config", side_effect=RuntimeError("no creds")):
             resp = await authed_client_no_ratelimit.post(
                 "/api/mark-unread", json={"article_ids": ["tag:x"]}
             )
@@ -928,7 +928,7 @@ class TestMarkUnread:
         client_mock = MagicMock()
         client_mock.mark_as_unread.side_effect = httpx.ConnectError("down")
         with (
-            patch("app.load_config", return_value={}),
+            patch("app.get_config", return_value={}),
             patch("app._shared_freshrss_client", return_value=client_mock),
         ):
             resp = await authed_client_no_ratelimit.post(

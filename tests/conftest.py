@@ -13,6 +13,17 @@ TEST_DB_URL = "sqlite+aiosqlite:///:memory:"
 
 
 @pytest.fixture(autouse=True)
+def _fresh_config_cache(monkeypatch):
+    """get_config() caches per process: no test may see another test's config."""
+    import config
+
+    config.reset_config_cache()
+    monkeypatch.setattr(config, "_missing_warned", False)
+    yield
+    config.reset_config_cache()
+
+
+@pytest.fixture(autouse=True)
 def _isolated_default_db(tmp_path, monkeypatch):
     """Point the default DB at tmp_path: no test may ever write data/articles.db."""
     path = tmp_path / "default.db"

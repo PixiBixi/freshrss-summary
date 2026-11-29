@@ -59,3 +59,30 @@ def test_raw_config_tolerates_null_sections(config_path):
     assert load_raw_config() == {"server": {}, "auth": {}}
     assert session_https_only() is False
     assert config_module.get_secret_key_from_config() is None
+
+
+def test_get_config_loads_once_and_warns_once(config_path, monkeypatch, caplog):
+    for var, value in (("FRESHRSS_URL", "http://x"), ("FRESHRSS_USERNAME", "u")):
+        monkeypatch.setenv(var, value)
+    monkeypatch.setenv("FRESHRSS_API_PASSWORD", "p")
+    config_module.reset_config_cache()
+
+    with caplog.at_level("WARNING", logger="config"):
+        first = config_module.get_config()
+        second = config_module.get_config()
+        load_config()  # an explicit reload does not repeat the warning either
+
+    assert first is second
+    assert first["freshrss"]["url"] == "http://x"
+    assert sum("config.yaml not found" in r.message for r in caplog.records) == 1
+
+
+def test_get_config_does_not_cache_a_failure(config_path, monkeypatch):
+    for var in ("FRESHRSS_URL", "FRESHRSS_USERNAME", "FRESHRSS_API_PASSWORD"):
+        monkeypatch.delenv(var, raising=False)
+    config_module.reset_config_cache()
+    with pytest.raises(RuntimeError):
+        config_module.get_config()
+
+    config_path.write_text("freshrss:\n  url: http://x\n  username: u\n  api_password: p\n")
+    assert config_module.get_config()["freshrss"]["username"] == "u"

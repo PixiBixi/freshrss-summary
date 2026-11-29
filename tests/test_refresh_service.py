@@ -108,7 +108,7 @@ async def test_refresh_job_reports_failure_as_error_event(db):
     cache = Cache()
     forwarded: list[dict] = []
     with (
-        patch("refresh_service.load_config", return_value=_CFG),
+        patch("refresh_service.get_config", return_value=_CFG),
         patch(
             "refresh_service.fetch_and_score_incremental_iter",
             side_effect=RuntimeError("boom"),

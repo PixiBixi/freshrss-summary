@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from config import ConfigDict, load_config
+from config import ConfigDict, get_config
 from db import (
     clear_pending_sync,
     count_unread_articles,
@@ -198,7 +198,7 @@ async def run_refresh(
     """
     t0 = time.perf_counter()
     if cfg is None:
-        cfg = load_config()
+        cfg = get_config()
     topics_cfg = await get_or_seed_scoring_config(cfg, DEFAULT_TOPICS)
     feed_weights = await get_feed_weights()
     if persist:
@@ -446,7 +446,7 @@ async def rescore_job(cache: Cache) -> None:
     """App rescore: DB -> score -> persist -> cache. Never raises."""
     cache.load_progress = "Démarrage du re-scoring..."
     try:
-        _, rescored, total_fetched = await compute_rescore(load_config())
+        _, rescored, total_fetched = await compute_rescore(get_config())
         cache.load_progress = "Sauvegarde..."
         await persist_rescore(cache, rescored, total_fetched, refresh_time=cache.last_refresh)
         cache.load_progress = "Terminé"

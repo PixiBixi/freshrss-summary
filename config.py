@@ -124,10 +124,12 @@ def load_config() -> ConfigDict:
         RuntimeError: if FRESHRSS_URL, FRESHRSS_USERNAME, or FRESHRSS_API_PASSWORD
             are missing from both config.yaml and environment variables.
     """
+    global _missing_warned
     cfg: dict[str, Any] = {}
     if CONFIG_PATH.exists():
         cfg = _read_yaml()
-    else:
+    elif not _missing_warned:
+        _missing_warned = True
         logger.warning("config.yaml not found - relying entirely on environment variables")
 
     fr = cfg.setdefault("freshrss", {})
@@ -173,6 +175,31 @@ def load_config() -> ConfigDict:
         )
 
     return cast(ConfigDict, cfg)
+
+
+_config_cache: ConfigDict | None = None
+_missing_warned = False
+
+
+def get_config() -> ConfigDict:
+    """
+    load_config() once per process, then served from memory.
+
+    Request handlers used to re-read config.yaml on every call (and log its
+    absence each time). The file is not watched: restart to apply a change.
+    Live-editable scoring lives in the DB and is unaffected. A failure (missing
+    credentials) is not cached, so it raises on every call like load_config().
+    """
+    global _config_cache
+    if _config_cache is None:
+        _config_cache = load_config()
+    return _config_cache
+
+
+def reset_config_cache() -> None:
+    """Drop the cached config: the next get_config() reloads it."""
+    global _config_cache
+    _config_cache = None
 
 
 def get_secret_key_from_config() -> str | None:

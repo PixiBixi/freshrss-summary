@@ -122,7 +122,7 @@ The UI ships a web app manifest and an Apple touch icon: on iPhone, Share > Add 
 
 ## Configuration
 
-`config.yaml` (gitignored, contains credentials) is loaded first, then overridden by environment variables. Start from `config.example.yaml`.
+`config.yaml` (gitignored, contains credentials) is loaded first, then overridden by environment variables. Start from `config.example.yaml`. Both are read once at startup: restart the app to apply a change.
 
 ```yaml
 freshrss:
