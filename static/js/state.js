@@ -54,6 +54,9 @@ const _markedIds = (() => {
 function saveReadIds() { lsSet(LS_KEY, JSON.stringify([..._markedIds])); }
 const _readQueue = new Set();
 const _readInflight = new Set();
+// Rows a background reload put above the reading position were never on screen:
+// skipped by auto-read until they have been.
+const _autoReadSkip = new Set();
 let _readFlushTimer = null;
 let _lastListTop = 0;
 let _scrollTicking = false;
@@ -66,15 +69,24 @@ function _scanScrolledPast(el) {
   // Rows are in DOM order: stop at the first one still on screen.
   for (const r of el.querySelectorAll('.row[data-id]')) {
     const id = r.dataset.id;
-    if (_markedIds.has(id) || _readQueue.has(id) || _readInflight.has(id) || r.classList.contains('read')) continue;
+    if (_markedIds.has(id) || _readQueue.has(id) || _readInflight.has(id) || _autoReadSkip.has(id) || r.classList.contains('read')) continue;
     if (r.getBoundingClientRect().bottom >= top) break;
     _readQueue.add(id); r.classList.add('queued'); added = true;
   }
   if (added) { updateReadQueueBadge(); scheduleReadFlush(); }
 }
 
+function _clearSeenSkips(el) {
+  const box = el.getBoundingClientRect();
+  for (const id of _autoReadSkip) {
+    const r = rowEl(id)?.getBoundingClientRect();
+    if (!r || (r.bottom > box.top && r.top < box.bottom)) _autoReadSkip.delete(id);
+  }
+}
+
 function initReadTracking(el) {
   el.addEventListener('scroll', () => {
+    if (_autoReadSkip.size) _clearSeenSkips(el);
     const down = el.scrollTop > _lastListTop;
     _lastListTop = el.scrollTop;
     if (!down || _scrollTicking || !state.authenticated || !state.autoRead || state.view !== 'triage') return;
@@ -107,8 +119,19 @@ async function flushReadQueue() {
   }
 }
 
-window.addEventListener('beforeunload', () => {
+// iOS rarely fires beforeunload: flush on pagehide and when the tab is hidden
+// (app switch, lock screen). A queued beacon counts as flushed so it is not sent twice.
+function beaconReadQueue() {
   if (!_readQueue.size || !state.authenticated) return;
-  navigator.sendBeacon('/api/mark-read',
-    new Blob([JSON.stringify({ article_ids: [..._readQueue] })], { type: 'application/json' }));
-});
+  const ids = [..._readQueue];
+  const sent = navigator.sendBeacon?.('/api/mark-read',
+    new Blob([JSON.stringify({ article_ids: ids })], { type: 'application/json' }));
+  if (!sent) return;
+  if (_readFlushTimer) { clearTimeout(_readFlushTimer); _readFlushTimer = null; }
+  _readQueue.clear();
+  for (const id of ids) { _markedIds.add(id); state.keep.add(id); }
+  saveReadIds();
+  onScrollReadFlushed(ids);
+}
+window.addEventListener('pagehide', beaconReadQueue);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') beaconReadQueue(); });

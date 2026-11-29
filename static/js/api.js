@@ -52,14 +52,17 @@ function _requireAuth() {
 
 function _applyStatus(s) {
   state.lastRefresh = s.last_refresh || null;
+  state.serverRefresh = s.last_refresh || null;
   state.syncError = s.is_loading ? null : (s.error || null);
   if (Array.isArray(s.all_topics)) state.allTopics = s.all_topics;
 }
 
 let _loadCtl = null;
 
-async function loadArticles() {
+// keepSel: the cursor follows the selected article instead of its index (background reload).
+async function loadArticles({ keepSel = false } = {}) {
   if (_loadCtl) _loadCtl.abort();
+  const selId = keepSel ? currentArticle()?.id : null;
   const ctl = _loadCtl = new AbortController();
   try {
     const params = new URLSearchParams({ days: state.days, limit: 0 });
@@ -84,6 +87,12 @@ async function loadArticles() {
       const status = await fetchStatus({ signal: ctl.signal });
       if (!ctl.signal.aborted) _applyStatus(status);
     } catch { /* last-refresh label is cosmetic */ }
+    if (selId) {
+      recompute();
+      const ix = _view.list.findIndex(a => a.id === selId);
+      if (ix >= 0) { state.sel = ix; state.shown = Math.max(state.shown, ix + 1); }
+      else if (state.open === selId) state.open = null;
+    }
     render();
   } catch (e) {
     if (e.name === 'AbortError' || ctl !== _loadCtl) return;
@@ -104,23 +113,38 @@ async function fetchSnoozes() {
 
 // ── Ack (mark read) and undo ───────────────────────────────────────────
 // Optimistic: rows fade out, ids are hidden at once, rolled back if the POST fails.
+// An id already in flight is never posted twice; acks that overlap are undone together.
+const _ackInflight = new Set();
+let _ackGroup = [];
+
 async function ackArticles(ids, label) {
-  if (!state.authenticated || !ids.length) return;
-  ids.forEach(id => rowEl(id)?.classList.add('leaving'));
-  await new Promise(res => setTimeout(res, 180));
-  for (const id of ids) { _markedIds.add(id); _readQueue.delete(id); }
-  saveReadIds();
-  if (ids.includes(state.open)) state.open = null;
-  render();
+  if (!state.authenticated) return;
+  ids = ids.filter(id => !_ackInflight.has(id));
+  if (!ids.length) return;
+  if (!_ackInflight.size) _ackGroup = [];
+  for (const id of ids) { _ackInflight.add(id); _ackGroup.push(id); }
   try {
-    const r = await postMarkRead(ids);
-    state.lastAck = ids;
-    const msg = label || (ids.length > 1 ? t('toast.ackedN', { n: ids.length }) : t('toast.acked'));
-    toast(msg + ' · ' + t(r && r.status !== 'ok' ? 'toast.ackQueued' : 'toast.ackSynced'),
-      { action: undoAck, label: t('toast.undoKey') });
-  } catch (e) {
-    for (const id of ids) _markedIds.delete(id);
-    saveReadIds(); render(); _reportError(e);
+    ids.forEach(id => rowEl(id)?.classList.add('leaving'));
+    await new Promise(res => setTimeout(res, 180));
+    for (const id of ids) { _markedIds.add(id); _readQueue.delete(id); }
+    saveReadIds();
+    if (ids.includes(state.open)) state.open = null;
+    render();
+    try {
+      const r = await postMarkRead(ids);
+      const group = [..._ackGroup];
+      state.lastAck = group;
+      const msg = group.length === ids.length && label ? label
+        : (group.length > 1 ? t('toast.ackedN', { n: group.length }) : t('toast.acked'));
+      toast(msg + ' · ' + t(r && r.status !== 'ok' ? 'toast.ackQueued' : 'toast.ackSynced'),
+        { action: undoAck, label: t('toast.undoKey') });
+    } catch (e) {
+      for (const id of ids) _markedIds.delete(id);
+      _ackGroup = _ackGroup.filter(id => !ids.includes(id));
+      saveReadIds(); render(); _reportError(e);
+    }
+  } finally {
+    ids.forEach(id => _ackInflight.delete(id));
   }
 }
 
@@ -219,6 +243,18 @@ function triggerRefresh() {
     progress(100);
   }
 
+  // The server job outlives the stream (dropped connection, iOS backgrounding, or a
+  // refresh already running): follow it through status polling instead of failing.
+  function handOffToPolling(msg) {
+    if (renderTimer) { clearTimeout(renderTimer); renderTimer = null; }
+    es.close();
+    _refreshES = null;
+    if (state.pollInterval) { setRefreshBtnLoading(false); progress(100); return; }
+    showToast(msg);
+    progress(Math.max(pct, 30));
+    startPolling();
+  }
+
   function flushBuffer(isFinal = false) {
     renderTimer = null;
     for (const a of buffer) freshMap.set(a.id, a);
@@ -269,6 +305,7 @@ function triggerRefresh() {
         closeStream();
         state.lastRefresh = Math.floor(Date.now() / 1000); state.syncError = null;
         render();
+        fetchStatus().then(_applyStatus).catch(() => {});
         toastSuccess(event.total_fetched === 0
           ? t('toast.noUnread')
           : t('toast.relevant', { n: event.count }));
@@ -279,16 +316,12 @@ function triggerRefresh() {
         toastError(event.message);
         break;
       case 'busy':
-        closeStream();
-        toastError(t('toast.busy'));
+        handOffToPolling(t('toast.busyFollow'));
         break;
     }
   };
 
-  es.onerror = () => {
-    closeStream();
-    toastError(t('toast.lost'));
-  };
+  es.onerror = () => handOffToPolling(t('toast.lostFollow'));
 }
 
 // ── Rescore ────────────────────────────────────────────────────────────

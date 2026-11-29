@@ -5,11 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex" />
   <title>Connexion - FreshRSS Summary</title>
+  <link rel="manifest" href="/static/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="FreshRSS" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#fcfcfb" />
   <script>
     (function () {
       try {
         var r = document.documentElement, t = localStorage.getItem('theme'), a = localStorage.getItem('accent');
         r.dataset.theme = t === 'dark' ? 'dark' : 'light';
+        if (t === 'dark') document.querySelector('meta[name="theme-color"]').content = '#111112';
         if (a && /^#[0-9a-fA-F]{3,8}$/.test(a)) r.style.setProperty('--accent', a);
       } catch (e) {}
     })();
