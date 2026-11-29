@@ -1,5 +1,6 @@
 """Authentication helpers: password hashing, session guards, rate limiting."""
 
+import asyncio
 import collections
 import hashlib
 import logging
@@ -47,11 +48,11 @@ async def init_admin_user() -> None:
 
     admin_password = os.environ.get("ADMIN_PASSWORD")
     if admin_password:
-        await upsert_user(admin_username, hash_password(admin_password))
+        await upsert_user(admin_username, await asyncio.to_thread(hash_password, admin_password))
         logger.info("Admin user '%s' created from ADMIN_PASSWORD env var", admin_username)
     else:
         admin_password = secrets.token_urlsafe(16)
-        await upsert_user(admin_username, hash_password(admin_password))
+        await upsert_user(admin_username, await asyncio.to_thread(hash_password, admin_password))
         sep = "=" * 56
         logger.warning(sep)
         logger.warning("  FIRST RUN - admin account created")

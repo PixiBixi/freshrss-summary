@@ -291,7 +291,7 @@ async def login(
         )
 
     stored_hash = await get_user_hash(username)
-    if stored_hash and verify_password(password, stored_hash):
+    if stored_hash and await asyncio.to_thread(verify_password, password, stored_hash):
         request.session.clear()
         request.session["authenticated"] = True
         request.session["username"] = username
@@ -714,11 +714,13 @@ async def change_password(req: ChangePasswordRequest, request: Request) -> dict[
     """Change the password of the currently authenticated user."""
     username = request.session.get("username", os.environ.get("ADMIN_USERNAME", "admin"))
     stored_hash = await get_user_hash(username)
-    if not stored_hash or not verify_password(req.current_password, stored_hash):
+    if not stored_hash or not await asyncio.to_thread(
+        verify_password, req.current_password, stored_hash
+    ):
         raise HTTPException(status_code=400, detail="current_password_wrong")
     if len(req.new_password) < 8:
         raise HTTPException(status_code=400, detail="password_too_short")
-    await set_user_password(username, hash_password(req.new_password))
+    await set_user_password(username, await asyncio.to_thread(hash_password, req.new_password))
     logger.info("Password changed for user '%s'", username)
     return {"status": "ok"}
 
