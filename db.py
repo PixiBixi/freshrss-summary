@@ -8,10 +8,12 @@ Supported backends (set DATABASE_URL env var or database.url in config.yaml):
 
 from __future__ import annotations
 
+import html
 import json
 import logging
 import secrets
 import time
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -24,13 +26,18 @@ from sqlalchemy import (
     Select,
     Table,
     Text,
+    bindparam,
     delete,
+    event,
+    func,
     insert,
     select,
     text,
     update,
 )
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+
+from scorer import to_plain_text
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncConnection
@@ -154,6 +161,105 @@ async def _run_migrations(conn: AsyncConnection) -> None:
             # else: column already exists - expected on every run after first
 
 
+PLAIN_TEXT_MIGRATION_KEY = "migration_content_plain_text"
+
+
+async def _migrate_content_to_plain_text() -> None:
+    """
+    One-shot rewrite of stored articles to plain text (content, summary, title).
+
+    Older releases stored raw HTML, several times the size of the text actually
+    scored. Chunked by id with one transaction per chunk so the write lock is
+    never held for long; rerunning after a crash is safe since to_plain_text is
+    idempotent. Space is only given back by `cli.py vacuum`, never run here: it
+    locks the whole DB for minutes.
+    """
+    if await get_meta(PLAIN_TEXT_MIGRATION_KEY, "") != "":
+        return
+    t = articles_table
+    stmt = (
+        update(t)
+        .where(t.c.id == bindparam("b_id"))
+        .values(
+            content=bindparam("b_content"),
+            summary=bindparam("b_summary"),
+            title=bindparam("b_title"),
+        )
+    )
+    last_id = ""
+    total = 0
+    t0 = time.perf_counter()
+    while True:
+        async with get_engine().begin() as conn:
+            rows = (
+                await conn.execute(
+                    select(t.c.id, t.c.title, t.c.summary, t.c.content)
+                    .where(t.c.id > last_id)
+                    .order_by(t.c.id)
+                    .limit(DB_CHUNK_SIZE)
+                )
+            ).all()
+            if not rows:
+                await _set_meta(conn, PLAIN_TEXT_MIGRATION_KEY, str(int(time.time())))
+                break
+            params = []
+            for id_, title, summary, content in rows:
+                plain = to_plain_text(content or "")
+                params.append(
+                    {
+                        "b_id": id_,
+                        "b_content": plain,
+                        "b_summary": plain[:400] if plain else to_plain_text(summary or ""),
+                        "b_title": html.unescape(title or ""),
+                    }
+                )
+            await conn.execute(stmt, params)
+        last_id = rows[-1][0]
+        total += len(rows)
+    if total:
+        logger.info(
+            "DB migrated: %d article(s) rewritten to plain text in %.1fs"
+            " - run `cli.py vacuum` to reclaim the space",
+            total,
+            time.perf_counter() - t0,
+        )
+
+
+async def vacuum() -> None:
+    """
+    Rebuild the DB file to return freed pages to the OS (SQLite VACUUM).
+
+    Takes an exclusive lock for its whole run and needs free disk space about the
+    size of the DB: run it by hand, app stopped. PostgreSQL gets VACUUM, MySQL
+    OPTIMIZE TABLE.
+    """
+    engine = get_engine()
+    async with engine.connect() as conn:
+        conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
+        if engine.dialect.name == "mysql":
+            await conn.exec_driver_sql("OPTIMIZE TABLE articles, seen_ids")
+            return
+        await conn.exec_driver_sql("VACUUM")
+        if engine.dialect.name == "sqlite":
+            # VACUUM in WAL mode writes the whole DB to the WAL: truncate it back.
+            await conn.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+
+
+def _sqlite_pragmas(dbapi_conn: Any, _record: Any) -> None:
+    """
+    Per-connection SQLite tuning: WAL lets readers run during a refresh or rescore
+    write instead of failing on the rollback journal lock, and busy_timeout makes a
+    writer wait for the lock instead of raising "database is locked" at once.
+    """
+    cur = dbapi_conn.cursor()
+    try:
+        cur.execute("PRAGMA journal_mode=WAL")  # persistent; no-op on :memory: (stays "memory")
+        cur.execute("PRAGMA synchronous=NORMAL")  # safe with WAL, fsync only at checkpoint
+        cur.execute("PRAGMA busy_timeout=5000")
+    finally:
+        cur.close()
+
+
 async def init_db(url: str = DEFAULT_DB_URL) -> None:
     """Create engine, tables, and run any pending migrations."""
     global _engine
@@ -163,11 +269,14 @@ async def init_db(url: str = DEFAULT_DB_URL) -> None:
         DEFAULT_DB_PATH.parent.mkdir(exist_ok=True)
 
     _engine = create_async_engine(url, echo=False)
+    if _engine.dialect.name == "sqlite":
+        event.listen(_engine.sync_engine, "connect", _sqlite_pragmas)
 
     async with _engine.begin() as conn:
         await conn.run_sync(metadata.create_all)
         await _run_migrations(conn)
         await _seed_seen_ids(conn)
+    await _migrate_content_to_plain_text()
 
     safe_url = url.split("@")[-1] if "@" in url else url
     logger.info("DB ready: %s", safe_url)
@@ -190,14 +299,20 @@ def _article_to_row(a: dict[str, Any], now: int) -> dict[str, Any]:
         "matched_keywords": json.dumps(a["matched_keywords"]),
         "top_topic": a.get("top_topic"),
         "summary": a["summary"],
-        "content": a.get("_content", a["summary"]),
+        # Plain text only: no-op for scorer output (idempotent), strips any raw HTML.
+        "content": to_plain_text(a.get("_content", a["summary"]) or ""),
         "fetched_at": now,
     }
 
 
 async def save_articles(articles: list[ArticleDict], total_fetched: int) -> set[str]:
     """
-    Replace unread articles with a fresh scored set; purge read articles older than 7 days.
+    Make the unread set match a fresh scored set; purge read articles older than 7 days.
+
+    Unread rows still in the set get their score columns updated in place (one
+    executemany): rewriting every row with its content cost a full table rewrite
+    per rescore. Unread rows missing from the set (below min_score) are deleted,
+    unknown IDs inserted.
 
     Returns the IDs left out because they were marked read since the caller loaded
     them: mark-read is not serialised with a rescore, and re-inserting them would
@@ -205,46 +320,64 @@ async def save_articles(articles: list[ArticleDict], total_fetched: int) -> set[
     """
     now = int(time.time())
     cutoff_read = now - 7 * 86400
-    incoming = [a["id"] for a in articles]
+    t = articles_table
+    incoming = {a["id"]: a for a in articles}
     async with get_engine().begin() as conn:
         previous_unread = {
-            r[0]
-            for r in (
-                await conn.execute(
-                    select(articles_table.c.id).where(articles_table.c.read_at.is_(None))
-                )
-            ).all()
+            r[0] for r in (await conn.execute(select(t.c.id).where(t.c.read_at.is_(None)))).all()
         }
-        # Replace only unread articles (read_at IS NULL)
-        await conn.execute(delete(articles_table).where(articles_table.c.read_at.is_(None)))
-        # Purge read articles older than 7 days
-        await conn.execute(
-            delete(articles_table).where(
-                articles_table.c.read_at.is_not(None),
-                articles_table.c.read_at < cutoff_read,
-            )
-        )
-        # Every unread row is gone, so any incoming ID still present is a read one.
+        await conn.execute(delete(t).where(t.c.read_at.is_not(None), t.c.read_at < cutoff_read))
+        # Not unread but still present: marked read meanwhile.
+        unknown = [i for i in incoming if i not in previous_unread]
         already_read: set[str] = set()
-        for i in range(0, len(incoming), DB_CHUNK_SIZE):
-            chunk = incoming[i : i + DB_CHUNK_SIZE]
+        for i in range(0, len(unknown), DB_CHUNK_SIZE):
+            chunk = unknown[i : i + DB_CHUNK_SIZE]
             already_read.update(
-                r[0]
-                for r in (
-                    await conn.execute(
-                        select(articles_table.c.id).where(articles_table.c.id.in_(chunk))
-                    )
-                ).all()
+                r[0] for r in (await conn.execute(select(t.c.id).where(t.c.id.in_(chunk)))).all()
             )
-        rows = [_article_to_row(a, now) for a in articles if a["id"] not in already_read]
+        dropped = list(previous_unread - incoming.keys())
+        for i in range(0, len(dropped), DB_CHUNK_SIZE):
+            chunk = dropped[i : i + DB_CHUNK_SIZE]
+            await conn.execute(delete(t).where(t.c.id.in_(chunk), t.c.read_at.is_(None)))
+        updates = [
+            {
+                "b_id": a["id"],
+                "b_score": a["score"],
+                "b_topics": json.dumps(a["matched_topics"]),
+                "b_keywords": json.dumps(a["matched_keywords"]),
+                "b_top": a.get("top_topic"),
+            }
+            for a in articles
+            if a["id"] in previous_unread
+        ]
+        if updates:
+            await conn.execute(
+                update(t)
+                # read_at guard: a row marked read since the select keeps its scores.
+                .where(t.c.id == bindparam("b_id"), t.c.read_at.is_(None))
+                .values(
+                    score=bindparam("b_score"),
+                    matched_topics=bindparam("b_topics"),
+                    matched_keywords=bindparam("b_keywords"),
+                    top_topic=bindparam("b_top"),
+                ),
+                updates,
+            )
+        rows = [_article_to_row(incoming[i], now) for i in unknown if i not in already_read]
         if rows:
-            await conn.execute(insert(articles_table), rows)
+            await conn.execute(insert(t), rows)
         # Dropped below min_score: forgotten so a later refresh can bring them back
         # once the weights change, instead of skipping them forever.
-        await _forget_seen_ids(conn, previous_unread - set(incoming))
+        await _forget_seen_ids(conn, set(dropped))
         await _set_meta(conn, "last_refresh", str(now))
         await _set_meta(conn, "total_fetched", str(total_fetched))
-    logger.info("Saved %d articles to DB", len(rows))
+    logger.info(
+        "Saved %d articles to DB (%d updated, %d inserted, %d dropped)",
+        len(updates) + len(rows),
+        len(updates),
+        len(rows),
+        len(dropped),
+    )
     return already_read
 
 
@@ -424,36 +557,58 @@ async def sync_articles(
     return now
 
 
-async def load_for_rescore() -> list[DbArticleRow]:
-    """Load unread articles with full content for re-scoring."""
+async def count_unread_articles() -> int:
     async with get_engine().connect() as conn:
-        rows = (
+        return int(
             (
                 await conn.execute(
-                    select(
-                        articles_table.c.id,
-                        articles_table.c.title,
-                        articles_table.c.url,
-                        articles_table.c.feed_title,
-                        articles_table.c.published,
-                        articles_table.c.content,
-                    ).where(articles_table.c.read_at.is_(None))
+                    select(func.count())
+                    .select_from(articles_table)
+                    .where(articles_table.c.read_at.is_(None))
                 )
-            )
-            .mappings()
-            .all()
+            ).scalar_one()
         )
-    return [
-        {
-            "id": r["id"],
-            "title": r["title"],
-            "url": r["url"],
-            "feed_title": r["feed_title"],
-            "published": r["published"],
-            "content": r["content"] or "",
-        }
-        for r in rows
-    ]
+
+
+async def iter_for_rescore(page_size: int = 2000) -> AsyncIterator[list[DbArticleRow]]:
+    """
+    Unread articles with their content, one page at a time (keyset on id).
+
+    Loading the whole unread set at once held every article's text in memory for
+    the length of a rescore; a page is released once its worker is done with it.
+    """
+    t = articles_table
+    last_id = ""
+    while True:
+        async with get_engine().connect() as conn:
+            rows = (
+                (
+                    await conn.execute(
+                        select(
+                            t.c.id, t.c.title, t.c.url, t.c.feed_title, t.c.published, t.c.content
+                        )
+                        .where(t.c.read_at.is_(None), t.c.id > last_id)
+                        .order_by(t.c.id)
+                        .limit(page_size)
+                    )
+                )
+                .mappings()
+                .all()
+            )
+        if not rows:
+            return
+        last_id = rows[-1]["id"]
+        yield [
+            {
+                "id": r["id"],
+                "title": r["title"],
+                "url": r["url"],
+                "feed_title": r["feed_title"],
+                "published": r["published"],
+                "content": r["content"] or "",
+            }
+            for r in rows
+        ]
 
 
 async def get_scoring_config() -> dict[str, Any] | None:
@@ -668,7 +823,8 @@ async def load_articles_by_ids(ids: list[str]) -> list[ArticleDict]:
 async def load_read_articles(days: int = 7) -> list[ArticleDict]:
     """Load articles marked as read (for 'show read' toggle)."""
     async with get_engine().connect() as conn:
-        q = select(articles_table).where(articles_table.c.read_at.is_not(None))
+        # Display columns only: `content` is the bulk of every row and unused here.
+        q = select(*_UNREAD_COLUMNS).where(articles_table.c.read_at.is_not(None))
         if days > 0:
             cutoff = int(time.time()) - days * 86400
             q = q.where(articles_table.c.read_at >= cutoff)

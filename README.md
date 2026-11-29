@@ -122,7 +122,7 @@ The UI ships a web app manifest and an Apple touch icon: on iPhone, Share > Add 
 
 ## Configuration
 
-`config.yaml` (gitignored, contains credentials) is loaded first, then overridden by environment variables. Start from `config.example.yaml`.
+`config.yaml` (gitignored, contains credentials) is loaded first, then overridden by environment variables. Start from `config.example.yaml`. Both are read once at startup: restart the app to apply a change.
 
 ```yaml
 freshrss:
@@ -145,7 +145,7 @@ server:
 
 fetch:
   batch_size: 1000    # articles per FreshRSS API call
-  max_batches: 10     # max 10,000 unread articles fetched
+  max_unread_ids: 50000  # cap on unread IDs listed per refresh; IDs past it are treated as read (WARNING logged)
 
 scoring:
   title_weight: 3     # a title match counts 3x more than body
@@ -175,6 +175,7 @@ Topics and keywords are seeded from `config.yaml` on first startup, then edited 
 | `ADMIN_PASSWORD` | *(reset/init admin password)* |
 | `SECRET_KEY` | `auth.secret_key` |
 | `REFRESH_INTERVAL_MINUTES` | `scheduler.interval_minutes` |
+| `FETCH_MAX_UNREAD_IDS` | `fetch.max_unread_ids` (default `50000`) |
 | `TELEGRAM_BOT_TOKEN` | `telegram.bot_token` |
 | `TELEGRAM_CHAT_ID` | `telegram.chat_id` |
 | `TELEGRAM_WEBHOOK_SECRET` | `telegram.webhook_secret` |
@@ -266,7 +267,9 @@ uv pip install aiomysql   # mysql+aiomysql://user:pass@host/db
 uv pip install asyncpg    # postgresql+asyncpg://user:pass@host/db
 ```
 
-Schema migrations are applied automatically on startup (additive only).
+Schema migrations are applied automatically on startup (additive only). Article content is stored as plain text (tags dropped, entities decoded); databases created by older releases are rewritten once at startup. The file does not shrink until `python cli.py vacuum` runs, app stopped.
+
+SQLite runs in WAL mode (`synchronous=NORMAL`, `busy_timeout=5000`): back up `articles.db` together with its `-wal` file, or with `sqlite3 articles.db ".backup out.db"`.
 
 <details>
 <summary>The seen_ids table</summary>
@@ -459,6 +462,7 @@ python cli.py <command> [options]
 | `rescore [--dry-run]` | Reapply the active topics and feed weights (DB, as edited in the UI) to articles already in DB |
 | `import [FILE] [--starred] [--limit N] [--dry-run]` | Import from a JSON file or from FreshRSS starred stream. Articles already read stay read; imported articles that FreshRSS does not list as unread are marked read by the next refresh |
 | `tune [--apply] [--limit N]` | Analyze starred articles, suggest weight adjustments; `--apply` writes them to the DB scoring config, like the scoring modal (run `rescore` afterwards) |
+| `vacuum` | Give the space freed by purges and migrations back to the OS (SQLite `VACUUM`, PostgreSQL `VACUUM`, MySQL `OPTIMIZE TABLE`). Locks the DB for the whole run and needs free disk about the DB size: stop the app first |
 
 ```bash
 python cli.py check
@@ -483,9 +487,9 @@ Tests need no network or FreshRSS access.
 
 | Module | Coverage |
 |--------|---------|
-| `test_scorer.py` | `_strip_html`, `TopicConfig`, `build_topics`, `score_article`, `score_articles`, `analyze_favorites`, `ScoredArticle.to_dict`, feed weight multiplier |
-| `test_db.py` | Save/load roundtrip, soft-delete, bookmarks, users, pending sync outbox, `load_for_rescore`, `get_scoring_config`, `set_scoring_config`, feed weights |
-| `test_freshrss_client.py` | `_parse_item`, login, `_fetch_batch`, `fetch_unread`, `mark_as_read`, context manager |
+| `test_scorer.py` | `_strip_html`, `to_plain_text` (idempotence, raw vs stored scoring), `TopicConfig`, `build_topics`, `score_article`, `score_articles`, `analyze_favorites`, `ScoredArticle.to_dict`, feed weight multiplier |
+| `test_db.py` | Save/load roundtrip, soft-delete, bookmarks, users, pending sync outbox, `iter_for_rescore`, in-place rescore, plain-text migration, SQLite pragmas, `get_scoring_config`, `set_scoring_config`, feed weights |
+| `test_freshrss_client.py` | `_parse_item`, login, `_fetch_batch`, `fetch_unread_ids`, `mark_as_read`, context manager |
 | `test_app.py` | Password hashing, `load_config`, `Cache.populate` |
 | `test_cli.py` | `load_config`, ANSI helpers |
 

@@ -207,8 +207,8 @@ class TestCmdRescore:
 
         from cli import cmd_rescore
 
-        # _run_rescore now returns (raw, rescored) in a single asyncio.run call
-        with patch("cli.asyncio.run", new=_run_mock((raw, raw))) as mock_run:
+        # _run_rescore returns (rows rescored, rescored) in a single asyncio.run call
+        with patch("cli.asyncio.run", new=_run_mock((len(raw), raw))) as mock_run:
             rc = cmd_rescore(args, _MINIMAL_CFG)
 
         assert rc == 0
@@ -224,8 +224,8 @@ class TestCmdRescore:
 
         from cli import cmd_rescore
 
-        # _run_rescore returns (raw, rescored); empty DB → ([], [])
-        with patch("cli.asyncio.run", new=_run_mock(([], []))):
+        # _run_rescore returns (rows rescored, rescored); empty DB → (0, [])
+        with patch("cli.asyncio.run", new=_run_mock((0, []))):
             rc = cmd_rescore(args, _MINIMAL_CFG)
 
         assert rc == 0

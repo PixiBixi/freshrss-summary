@@ -41,12 +41,13 @@ from auth import (
     resolve_secret_key,
     verify_password,
 )
-from config import ConfigDict, forwarded_allow_ips, load_config, session_https_only
+from config import ConfigDict, forwarded_allow_ips, get_config, session_https_only
 from db import (
     DEFAULT_DB_URL,
     add_pending_sync,
     add_snooze,
     clear_pending_sync,
+    count_unread_articles,
     delete_snooze,
     get_all_feed_titles,
     get_due_snoozes,
@@ -59,7 +60,6 @@ from db import (
     list_snoozes,
     load_articles,
     load_articles_by_ids,
-    load_for_rescore,
     load_read_articles,
     set_articles_read,
     set_articles_unread,
@@ -122,7 +122,7 @@ async def _setup_telegram_tasks(
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    cfg = load_config()
+    cfg = get_config()
     db_url = cfg.get("database", {}).get("url", DEFAULT_DB_URL)
     await init_db(db_url)
     if _session_middleware is not None:
@@ -426,14 +426,14 @@ async def mark_read(req: MarkReadRequest) -> dict[str, Any]:
     cache.articles = [a for a in cache.articles if a["id"] not in ids_set]
     await set_articles_read(req.article_ids)
 
-    # load_config() raises RuntimeError on missing credentials. That is a
+    # get_config() raises RuntimeError on missing credentials. That is a
     # misconfiguration, not an unreachable upstream: reported as plain "queued" it
     # was indistinguishable from a network blip, so pending_sync grew forever while
     # nobody noticed FreshRSS was never contacted. Surfaced as its own status and
     # logged at error level - but still a 200, because marking read locally must
     # never fail on an upstream concern.
     try:
-        cfg = load_config()
+        cfg = get_config()
     except RuntimeError:
         logger.error(
             "FreshRSS is not configured - %d article(s) marked read locally only",
@@ -474,7 +474,7 @@ async def mark_unread(req: MarkReadRequest) -> dict[str, Any]:
     cache.articles = [a for a in cache.articles if a["id"] not in restored_ids] + restored
 
     try:
-        cfg = load_config()
+        cfg = get_config()
     except RuntimeError:
         logger.error(
             "FreshRSS is not configured - %d article(s) marked unread locally only",
@@ -576,7 +576,7 @@ async def rescore() -> dict[str, Any]:
     if cache.is_loading:
         return {"status": "already_loading", "progress": cache.load_progress}
 
-    if not cache.articles and not await load_for_rescore():
+    if not cache.articles and not await count_unread_articles():
         raise HTTPException(
             status_code=400, detail="Aucun article en DB. Lance d'abord un Rafraîchir."
         )
@@ -671,7 +671,7 @@ async def get_scoring() -> dict[str, Any]:
     """Return the active scoring topics config and feed weights (from DB, or seeded from config.yaml)."""
     topics = await get_scoring_config()
     if topics is None:
-        topics = await get_or_seed_scoring_config(load_config(), DEFAULT_TOPICS)
+        topics = await get_or_seed_scoring_config(get_config(), DEFAULT_TOPICS)
     return {
         "topics": topics,
         "feed_weights": await get_feed_weights(),
@@ -830,7 +830,7 @@ async def metrics() -> Response:
 if __name__ == "__main__":
     import uvicorn
 
-    cfg = load_config()
+    cfg = get_config()
     srv = cfg.get("server", {})
 
     reload = bool(srv.get("reload", False))

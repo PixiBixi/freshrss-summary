@@ -1,5 +1,6 @@
 """Article scoring by topic relevance."""
 
+import html
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -86,8 +87,8 @@ def score_article(
     title_weight: int = 3,
     feed_weights: dict[str, float] | None = None,
 ) -> ScoredArticle:
-    title_lower = article.title.lower()
-    stripped_content = _strip_html(article.content)
+    title_lower = html.unescape(article.title).lower()
+    stripped_content = to_plain_text(article.content)
     content_lower = stripped_content.lower()
 
     matched_topics: dict[str, float] = {}
@@ -185,11 +186,32 @@ def analyze_favorites(
     }
 
 
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
 def _strip_html(text: str) -> str:
     """Remove HTML tags from text."""
     if not text:
         return ""
-    return re.sub(r"<[^>]+>", " ", text)
+    return _TAG_RE.sub(" ", text)
+
+
+def to_plain_text(text: str) -> str:
+    """
+    HTML to the plain text that is scored and stored: tags dropped, entities
+    decoded, whitespace collapsed.
+
+    Repeated until stable, which makes it idempotent: the DB keeps this output and
+    a rescore runs it again, so both must score the same. A pass either shortens
+    the string or only normalises whitespace, after which the next one is stable.
+    """
+    if not text:
+        return ""
+    while True:
+        out = " ".join(html.unescape(_TAG_RE.sub(" ", text)).split())
+        if out == text:
+            return out
+        text = out
 
 
 DEFAULT_TOPICS: dict[str, Any] = {

@@ -238,3 +238,35 @@ def test_cli_default_db_resolves_inside_tmp_path(tmp_path):
     finally:
         set_engine_for_testing(None)
     assert resolved.startswith(str(tmp_path)), resolved
+
+
+# -- vacuum ------------------------------------------------------------------
+
+
+def test_vacuum_shrinks_the_sqlite_file(cfg, tmp_path, capsys):
+    from sqlalchemy import update
+
+    from cli import cmd_vacuum
+    from db import articles_table, sync_articles
+
+    big = [_article(f"a{i}") | {"_content": f"kubernetes {i} " * 2000} for i in range(50)]
+    _db(cfg, sync_articles, big, set(), 50)
+
+    async def _purge_all():
+        await init_db(cfg["database"]["url"])
+        try:
+            async with get_engine().begin() as conn:
+                await conn.execute(update(articles_table).values(read_at=1))
+            await sync_articles([], set(), 0)  # purges read rows older than 7 days
+        finally:
+            await get_engine().dispose()
+
+    asyncio.run(_purge_all())
+    db_file = tmp_path / "cli.db"
+    before = db_file.stat().st_size
+
+    rc = cmd_vacuum(argparse.Namespace(), cfg)
+
+    assert rc == 0
+    assert db_file.stat().st_size < before
+    assert "MB" in capsys.readouterr().out

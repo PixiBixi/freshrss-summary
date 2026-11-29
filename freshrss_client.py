@@ -1,15 +1,15 @@
 """FreshRSS Google Reader-compatible API client."""
 
+import html
 import logging
 import threading
 import urllib.parse
-from collections.abc import Generator
 from typing import Any
 
 import httpx
 
 from models import Article
-from scorer import _strip_html
+from scorer import to_plain_text
 
 logger = logging.getLogger(__name__)
 
@@ -101,31 +101,6 @@ class FreshRSSClient:
 
         return articles, next_continuation
 
-    def fetch_unread(
-        self, batch_size: int = 1000, max_batches: int = 10
-    ) -> Generator[list[Article], None, None]:
-        """
-        Yield batches of unread articles.
-        Fetches up to max_batches * batch_size articles total.
-        """
-        continuation = None
-        for batch_num in range(max_batches):
-            articles, continuation = self._fetch_batch(continuation, batch_size)
-
-            if not articles:
-                break
-
-            logger.info(
-                "Batch %d: %d articles (continuation=%s)",
-                batch_num + 1,
-                len(articles),
-                bool(continuation),
-            )
-            yield articles
-
-            if not continuation:
-                break
-
     def fetch_unread_ids(self, max_items: int = 50_000) -> set[str]:
         """Fetch all unread article IDs - lightweight, no content payload."""
         self._ensure_auth()
@@ -160,6 +135,14 @@ class FreshRSSClient:
             if not continuation:
                 break
 
+        if continuation and len(all_ids) >= max_items:
+            # The refresh diffs against this set: unread IDs past the cap look gone
+            # upstream and their articles get marked read locally.
+            logger.warning(
+                "fetch_unread_ids: stopped at the cap of %d unread IDs, FreshRSS has more."
+                " Raise fetch.max_unread_ids (FETCH_MAX_UNREAD_IDS) or read some backlog",
+                max_items,
+            )
         logger.info("fetch_unread_ids: %d unread articles in FreshRSS", len(all_ids))
         return all_ids
 
@@ -247,7 +230,8 @@ class FreshRSSClient:
 
     @staticmethod
     def _parse_item(item: dict[str, Any]) -> Article:
-        title = item.get("title", "(no title)")
+        # Feeds send titles HTML-escaped; the UI and Telegram escape on output.
+        title = html.unescape(item.get("title", "(no title)"))
         alternates = item.get("alternate", [])
         url = ""
         for alt in alternates:
@@ -281,7 +265,7 @@ class FreshRSSClient:
             title=title,
             url=url,
             content=content,
-            summary=" ".join(_strip_html(content).split())[:300] if content else "",
+            summary=to_plain_text(content)[:300],
             feed_title=feed_title,
             published=item.get("published", 0),
             categories=categories,

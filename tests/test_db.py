@@ -9,6 +9,7 @@ from db import (
     add_pending_sync,
     add_snooze,
     clear_pending_sync,
+    count_unread_articles,
     delete_snooze,
     get_bookmarked_ids,
     get_due_snoozes,
@@ -19,10 +20,10 @@ from db import (
     get_seen_ids,
     get_user_hash,
     has_users,
+    iter_for_rescore,
     list_snoozes,
     load_articles,
     load_articles_by_ids,
-    load_for_rescore,
     load_read_articles,
     record_seen_ids,
     save_articles,
@@ -34,6 +35,10 @@ from db import (
     toggle_bookmark,
     upsert_user,
 )
+
+
+async def load_for_rescore(page_size: int = 2000) -> list:
+    return [r async for page in iter_for_rescore(page_size) for r in page]
 
 
 def _article(
@@ -86,6 +91,25 @@ class TestSaveAndLoad:
         ids = {a["id"] for a in loaded}
         assert "old" not in ids
         assert "new" in ids
+
+    async def test_rescore_updates_scores_in_place(self, db):
+        await save_articles([_article(id="1"), _article(id="2")], total_fetched=2)
+        rescored = _article(id="1", score=9.0) | {
+            "matched_topics": {"sre": 9.0},
+            "matched_keywords": ["sre"],
+            "top_topic": "sre",
+            "_content": "must not be rewritten",
+        }
+        del rescored["_content"]  # rescore output carries no content
+
+        await save_articles([rescored], total_fetched=2)
+
+        loaded, _, _ = await load_articles()
+        assert [(a["id"], a["score"], a["top_topic"]) for a in loaded] == [("1", 9.0, "sre")]
+        assert loaded[0]["matched_topics"] == {"sre": 9.0}
+        assert loaded[0]["matched_keywords"] == ["sre"]
+        rows = await load_for_rescore()
+        assert rows[0]["content"] == "Full article content here"  # content untouched
 
     async def test_empty_db(self, db):
         loaded, last_refresh, total = await load_articles()
@@ -157,6 +181,25 @@ class TestSoftDelete:
         await set_articles_read(["1"])
         read = await load_read_articles(days=7)
         assert read[0]["_read"] is True
+
+    async def test_load_read_articles_skips_content_column(self, db):
+        from sqlalchemy import event
+
+        await save_articles([_article(id="1")], total_fetched=1)
+        await set_articles_read(["1"])
+        statements: list[str] = []
+
+        def _capture(_conn, _cursor, statement, *_a):
+            statements.append(statement)
+
+        event.listen(db.sync_engine, "before_cursor_execute", _capture)
+        try:
+            read = await load_read_articles(days=7)
+        finally:
+            event.remove(db.sync_engine, "before_cursor_execute", _capture)
+
+        assert read[0]["summary"] == "A short summary"
+        assert not any("articles.content" in s for s in statements)
 
     async def test_empty_ids_is_noop(self, db):
         await save_articles([_article(id="1")], total_fetched=1)
@@ -337,6 +380,13 @@ class TestLoadForRescore:
         ids = [r["id"] for r in rows]
         assert "unread" in ids
         assert "read" not in ids
+        assert await count_unread_articles() == 1
+
+    async def test_pages_cover_every_unread_row_once(self, db):
+        await save_articles([_article(id=f"a{i:02d}") for i in range(25)], total_fetched=25)
+        pages = [p async for p in iter_for_rescore(page_size=10)]
+        assert [len(p) for p in pages] == [10, 10, 5]
+        assert sorted(r["id"] for p in pages for r in p) == [f"a{i:02d}" for i in range(25)]
 
 
 # ── snooze ────────────────────────────────────────────────────────────────────
@@ -422,3 +472,93 @@ class TestSeenIdsConsistency:
 
         assert int(await get_meta("last_refresh")) == refreshed_at
         assert await get_meta("total_fetched") == "7"
+
+
+class TestSqlitePragmas:
+    async def test_init_db_enables_wal_and_busy_timeout(self, tmp_path):
+        from sqlalchemy import text
+
+        import db as db_module
+
+        await db_module.init_db(f"sqlite+aiosqlite:///{tmp_path / 'p.db'}")
+        try:
+            async with db_module.get_engine().connect() as conn:
+                journal = (await conn.execute(text("PRAGMA journal_mode"))).scalar()
+                sync = (await conn.execute(text("PRAGMA synchronous"))).scalar()
+                busy = (await conn.execute(text("PRAGMA busy_timeout"))).scalar()
+        finally:
+            await db_module.get_engine().dispose()
+            db_module.set_engine_for_testing(None)
+
+        assert journal == "wal"
+        assert sync == 1  # NORMAL
+        assert busy == 5000
+
+
+class TestPlainTextMigration:
+    async def test_rewrites_html_rows_once(self, tmp_path):
+        from sqlalchemy import delete, insert, select
+
+        import db as db_module
+        from scorer import to_plain_text
+
+        url = f"sqlite+aiosqlite:///{tmp_path / 'm.db'}"
+        await db_module.init_db(url)
+        t = db_module.articles_table
+        raw = "<p>GKE &amp; Argo&nbsp;CD</p>\n\n<p>" + "<b>site</b> reliability " * 50 + "</p>"
+        try:
+            async with db_module.get_engine().begin() as conn:
+                # Rows written by a previous release: raw HTML, escaped title.
+                await conn.execute(
+                    insert(t),
+                    [
+                        {
+                            "id": f"a{i}",
+                            "title": "AT&amp;T",
+                            "summary": "<p>GKE &amp;</p>",
+                            "content": raw,
+                            "fetched_at": 1,
+                            "read_at": 5 if i % 2 else None,
+                        }
+                        for i in range(1200)  # several migration chunks
+                    ]
+                    + [
+                        {
+                            "id": "empty",
+                            "title": "e",
+                            "summary": "s &amp; t",
+                            "content": None,
+                            "fetched_at": 1,
+                            "read_at": None,
+                        }
+                    ],
+                )
+                await conn.execute(
+                    delete(db_module.meta_table).where(
+                        db_module.meta_table.c.key == db_module.PLAIN_TEXT_MIGRATION_KEY
+                    )
+                )
+            await db_module.get_engine().dispose()
+            await db_module.init_db(url)
+
+            async with db_module.get_engine().connect() as conn:
+                rows = {r["id"]: r for r in (await conn.execute(select(t))).mappings().all()}
+            plain = to_plain_text(raw)
+            assert rows["a0"]["content"] == plain
+            assert rows["a0"]["summary"] == plain[:400]
+            assert rows["a0"]["title"] == "AT&T"
+            assert all(r["content"] == plain for k, r in rows.items() if k != "empty")
+            assert rows["empty"]["summary"] == "s & t"
+            assert await get_meta(db_module.PLAIN_TEXT_MIGRATION_KEY, "") != ""
+
+            # Marked done: a second start must not touch rows again.
+            async with db_module.get_engine().begin() as conn:
+                await conn.execute(t.update().where(t.c.id == "a0").values(title="&amp;"))
+            await db_module.get_engine().dispose()
+            await db_module.init_db(url)
+            async with db_module.get_engine().connect() as conn:
+                title = (await conn.execute(select(t.c.title).where(t.c.id == "a0"))).scalar()
+            assert title == "&amp;"
+        finally:
+            await db_module.get_engine().dispose()
+            db_module.set_engine_for_testing(None)
