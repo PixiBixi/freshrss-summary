@@ -223,6 +223,26 @@ async def _migrate_content_to_plain_text() -> None:
         )
 
 
+async def vacuum() -> None:
+    """
+    Rebuild the DB file to return freed pages to the OS (SQLite VACUUM).
+
+    Takes an exclusive lock for its whole run and needs free disk space about the
+    size of the DB: run it by hand, app stopped. PostgreSQL gets VACUUM, MySQL
+    OPTIMIZE TABLE.
+    """
+    engine = get_engine()
+    async with engine.connect() as conn:
+        conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
+        if engine.dialect.name == "mysql":
+            await conn.exec_driver_sql("OPTIMIZE TABLE articles, seen_ids")
+            return
+        await conn.exec_driver_sql("VACUUM")
+        if engine.dialect.name == "sqlite":
+            # VACUUM in WAL mode writes the whole DB to the WAL: truncate it back.
+            await conn.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+
+
 def _sqlite_pragmas(dbapi_conn: Any, _record: Any) -> None:
     """
     Per-connection SQLite tuning: WAL lets readers run during a refresh or rescore

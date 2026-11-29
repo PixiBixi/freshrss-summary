@@ -84,6 +84,29 @@ async def _db_stats(cfg: ConfigDict) -> dict[str, Any]:
     }
 
 
+def _sqlite_size(path: str | None) -> int | None:
+    """Bytes used by a SQLite DB, WAL included; None for other backends."""
+    if not path:
+        return None
+    files = [Path(path), Path(f"{path}-wal")]
+    return sum(f.stat().st_size for f in files if f.exists())
+
+
+async def _run_vacuum(cfg: ConfigDict) -> tuple[int | None, int | None]:
+    """Init DB, VACUUM it. Returns the SQLite size before and after (None elsewhere)."""
+    from db import get_engine, vacuum
+
+    await _init_db(cfg)
+    engine = get_engine()
+    path = engine.url.database if engine.dialect.name == "sqlite" else None
+    try:
+        before = _sqlite_size(path)
+        await vacuum()
+        return before, _sqlite_size(path)
+    finally:
+        await engine.dispose()
+
+
 async def _run_fetch(
     cfg: ConfigDict, save: bool
 ) -> tuple[list[dict[str, Any]], int, list[tuple[int, int]]]:
@@ -288,6 +311,26 @@ def cmd_rescore(args: argparse.Namespace, cfg: ConfigDict) -> int:
     else:
         print(ok("Saved to DB"))
 
+    print()
+    return 0
+
+
+def cmd_vacuum(args: argparse.Namespace, cfg: ConfigDict) -> int:
+    """Return the space freed by purges and the plain-text migration to the OS."""
+    print(f"\n{BOLD}Vacuuming DB{RESET}\n")
+    print(warn("Exclusive lock for the whole run: stop the app first"))
+    try:
+        before, after = asyncio.run(_run_vacuum(cfg))
+    except Exception as e:
+        logger.exception("vacuum: failed")
+        print(err(f"Vacuum failed: {e}"))
+        return 1
+
+    if before is not None and after is not None:
+        mb = 1024 * 1024
+        print(ok(f"{before / mb:.1f} MB -> {after / mb:.1f} MB"))
+    else:
+        print(ok("Done"))
     print()
     return 0
 
@@ -628,6 +671,8 @@ def main() -> int:
     p = sub.add_parser("digest", help="Build and print the Telegram digest (--send to push)")
     p.add_argument("--send", action="store_true", help="Send the digest via Telegram")
 
+    sub.add_parser("vacuum", help="Reclaim free DB space (exclusive lock: stop the app first)")
+
     args = parser.parse_args()
     if not args.command:
         parser.print_help()
@@ -647,6 +692,7 @@ def main() -> int:
         "import": cmd_import,
         "tune": cmd_tune,
         "digest": cmd_digest,
+        "vacuum": cmd_vacuum,
     }
     return dispatch[args.command](args, cfg)
 
