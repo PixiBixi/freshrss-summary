@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.2](https://github.com/PixiBixi/freshrss-summary/compare/1fd0296d57fc5ea378ebe39cedcb320565e10e93..v1.13.2) - 2026-12-01
+#### Miscellaneous Chores
+- (**deps**) update dependency prek to v0.6.0 (#157) - ([1fd0296](https://github.com/PixiBixi/freshrss-summary/commit/1fd0296d57fc5ea378ebe39cedcb320565e10e93)) - renovate[bot]
+
+- - -
+
 ## [v1.13.1](https://github.com/PixiBixi/freshrss-summary/compare/445ffa960ad08060d789ebbddc0ffaee1a99b9ea..v1.13.1) - 2026-11-29
 #### Miscellaneous Chores
 - (**ci**) require Conventional Commits PR titles (#156) - ([445ffa9](https://github.com/PixiBixi/freshrss-summary/commit/445ffa960ad08060d789ebbddc0ffaee1a99b9ea)) - Jérémy
