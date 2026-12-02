@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.3](https://github.com/PixiBixi/freshrss-summary/compare/28369e840315523e2f437be4cd43c57141e02552..v1.13.3) - 2026-12-02
+#### Miscellaneous Chores
+- (**deps**) update astral-sh/setup-uv action to v10.4.1 (#158) - ([28369e8](https://github.com/PixiBixi/freshrss-summary/commit/28369e840315523e2f437be4cd43c57141e02552)) - renovate[bot]
+
+- - -
+
 ## [v1.13.2](https://github.com/PixiBixi/freshrss-summary/compare/1fd0296d57fc5ea378ebe39cedcb320565e10e93..v1.13.2) - 2026-12-01
 #### Miscellaneous Chores
 - (**deps**) update dependency prek to v0.6.0 (#157) - ([1fd0296](https://github.com/PixiBixi/freshrss-summary/commit/1fd0296d57fc5ea378ebe39cedcb320565e10e93)) - renovate[bot]
