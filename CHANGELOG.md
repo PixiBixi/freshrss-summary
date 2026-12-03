@@ -1,6 +1,14 @@
 # Changelog
 
 - - -
+## [v1.13.3](https://github.com/PixiBixi/freshrss-summary/compare/28369e840315523e2f437be4cd43c57141e02552..v1.13.3) - 2026-12-03
+#### Miscellaneous Chores
+- (**deps**) update step-security/harden-runner action to v2.24.0 (#159) - ([b4d32ab](https://github.com/PixiBixi/freshrss-summary/commit/b4d32ab901841432e2cb9e2305270ec85d4c5860)) - renovate[bot]
+- (**deps**) update astral-sh/setup-uv action to v10.4.1 (#158) - ([28369e8](https://github.com/PixiBixi/freshrss-summary/commit/28369e840315523e2f437be4cd43c57141e02552)) - renovate[bot]
+- (**version**) v1.13.3 - ([deac4e0](https://github.com/PixiBixi/freshrss-summary/commit/deac4e0cf07dfb8424b5615c60bb2ba32f619700)) - github-actions[bot]
+
+- - -
+
 ## [v1.13.3](https://github.com/PixiBixi/freshrss-summary/compare/28369e840315523e2f437be4cd43c57141e02552..v1.13.3) - 2026-12-02
 #### Miscellaneous Chores
 - (**deps**) update astral-sh/setup-uv action to v10.4.1 (#158) - ([28369e8](https://github.com/PixiBixi/freshrss-summary/commit/28369e840315523e2f437be4cd43c57141e02552)) - renovate[bot]
