@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.5](https://github.com/PixiBixi/freshrss-summary/compare/59d96263a0193941b6a1691366fe70c7690f7d96..v1.13.5) - 2026-12-04
+#### Bug Fixes
+- (**deps**) update dependency fastapi to v0.165.1 (#161) - ([59d9626](https://github.com/PixiBixi/freshrss-summary/commit/59d96263a0193941b6a1691366fe70c7690f7d96)) - renovate[bot]
+
+- - -
+
 ## [v1.13.4](https://github.com/PixiBixi/freshrss-summary/compare/f9208be408119fce1ef015562cbfe792144407d4..v1.13.4) - 2026-12-03
 #### Miscellaneous Chores
 - (**deps**) update astral-sh/setup-uv action to v10.4.2 (#160) - ([f9208be](https://github.com/PixiBixi/freshrss-summary/commit/f9208be408119fce1ef015562cbfe792144407d4)) - renovate[bot]
