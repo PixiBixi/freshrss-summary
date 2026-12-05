@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.6](https://github.com/PixiBixi/freshrss-summary/compare/8a4bcf180f9afb5562adb5396f8680d3badecb43..v1.13.6) - 2026-12-05
+#### Bug Fixes
+- (**deps**) update dependency sqlalchemy to v2.1.10 (#162) - ([8a4bcf1](https://github.com/PixiBixi/freshrss-summary/commit/8a4bcf180f9afb5562adb5396f8680d3badecb43)) - renovate[bot]
+
+- - -
+
 ## [v1.13.5](https://github.com/PixiBixi/freshrss-summary/compare/59d96263a0193941b6a1691366fe70c7690f7d96..v1.13.5) - 2026-12-04
 #### Bug Fixes
 - (**deps**) update dependency fastapi to v0.165.1 (#161) - ([59d9626](https://github.com/PixiBixi/freshrss-summary/commit/59d96263a0193941b6a1691366fe70c7690f7d96)) - renovate[bot]
