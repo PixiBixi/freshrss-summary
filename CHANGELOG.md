@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.9](https://github.com/PixiBixi/freshrss-summary/compare/48ddfa8a9a6f770509015473a4ae41c9ba2aaba4..v1.13.9) - 2026-12-08
+#### Miscellaneous Chores
+- (**deps**) update dependency prek to v0.6.1 (#165) - ([48ddfa8](https://github.com/PixiBixi/freshrss-summary/commit/48ddfa8a9a6f770509015473a4ae41c9ba2aaba4)) - renovate[bot]
+
+- - -
+
 ## [v1.13.8](https://github.com/PixiBixi/freshrss-summary/compare/827e3e46b08365289b565bc1887620118655b735..v1.13.8) - 2026-12-07
 #### Miscellaneous Chores
 - (**deps**) lock file maintenance (#164) - ([827e3e4](https://github.com/PixiBixi/freshrss-summary/commit/827e3e46b08365289b565bc1887620118655b735)) - renovate[bot]
