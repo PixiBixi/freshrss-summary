@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.10](https://github.com/PixiBixi/freshrss-summary/compare/3ce6158bd36d8725452cfd677ed78c745572fe98..v1.13.10) - 2026-12-08
+#### Bug Fixes
+- (**deps**) update dependency uvicorn to v0.56.0 (#166) - ([3ce6158](https://github.com/PixiBixi/freshrss-summary/commit/3ce6158bd36d8725452cfd677ed78c745572fe98)) - renovate[bot]
+
+- - -
+
 ## [v1.13.9](https://github.com/PixiBixi/freshrss-summary/compare/48ddfa8a9a6f770509015473a4ae41c9ba2aaba4..v1.13.9) - 2026-12-08
 #### Miscellaneous Chores
 - (**deps**) update dependency prek to v0.6.1 (#165) - ([48ddfa8](https://github.com/PixiBixi/freshrss-summary/commit/48ddfa8a9a6f770509015473a4ae41c9ba2aaba4)) - renovate[bot]
