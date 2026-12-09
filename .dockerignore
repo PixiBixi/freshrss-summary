@@ -13,6 +13,9 @@ venv/
 .venv/
 *.egg-info
 .env
+.env.*
+**/.env
+**/.env.*
 tests/
 scorecard.png
 helm/
