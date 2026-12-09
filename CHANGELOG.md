@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.12](https://github.com/PixiBixi/freshrss-summary/compare/4ead121d2440e798d5cce3e464816b25db511304..v1.13.12) - 2026-12-09
+#### Bug Fixes
+- (**docker**) pin base images and keep uv out of the runtime image (#168) - ([4ead121](https://github.com/PixiBixi/freshrss-summary/commit/4ead121d2440e798d5cce3e464816b25db511304)) - Jérémy
+
+- - -
+
 ## [v1.13.11](https://github.com/PixiBixi/freshrss-summary/compare/3ac0be18530b7f263f5a6130e0eb41060be50073..v1.13.11) - 2026-12-09
 #### Bug Fixes
 - (**deps**) update dependency fastapi to v0.166.0 (#167) - ([3ac0be1](https://github.com/PixiBixi/freshrss-summary/commit/3ac0be18530b7f263f5a6130e0eb41060be50073)) - renovate[bot]
