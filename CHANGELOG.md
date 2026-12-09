@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.11](https://github.com/PixiBixi/freshrss-summary/compare/3ac0be18530b7f263f5a6130e0eb41060be50073..v1.13.11) - 2026-12-09
+#### Bug Fixes
+- (**deps**) update dependency fastapi to v0.166.0 (#167) - ([3ac0be1](https://github.com/PixiBixi/freshrss-summary/commit/3ac0be18530b7f263f5a6130e0eb41060be50073)) - renovate[bot]
+
+- - -
+
 ## [v1.13.10](https://github.com/PixiBixi/freshrss-summary/compare/3ce6158bd36d8725452cfd677ed78c745572fe98..v1.13.10) - 2026-12-08
 #### Bug Fixes
 - (**deps**) update dependency uvicorn to v0.56.0 (#166) - ([3ce6158](https://github.com/PixiBixi/freshrss-summary/commit/3ce6158bd36d8725452cfd677ed78c745572fe98)) - renovate[bot]
