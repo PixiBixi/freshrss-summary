@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.15](https://github.com/PixiBixi/freshrss-summary/compare/b5ec8d49ec2c2b67fa665b4ff5a3113cd6b8e66e..v1.13.15) - 2026-12-14
+#### Miscellaneous Chores
+- (**deps**) lock file maintenance (#173) - ([b5ec8d4](https://github.com/PixiBixi/freshrss-summary/commit/b5ec8d49ec2c2b67fa665b4ff5a3113cd6b8e66e)) - renovate[bot]
+
+- - -
+
 ## [v1.13.14](https://github.com/PixiBixi/freshrss-summary/compare/fd7612804de9de2baab0a34deab2eca59b6d2808..v1.13.14) - 2026-12-12
 #### Bug Fixes
 - (**deps**) update dependency fastapi to v0.168.0 (#172) - ([fd76128](https://github.com/PixiBixi/freshrss-summary/commit/fd7612804de9de2baab0a34deab2eca59b6d2808)) - renovate[bot]
