@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.17](https://github.com/PixiBixi/freshrss-summary/compare/993023acafd72379c19129f067d4eb0c9b816345..v1.13.17) - 2026-12-15
+#### Bug Fixes
+- (**deps**) update dependency pyyaml to v6.0.5 (#176) - ([993023a](https://github.com/PixiBixi/freshrss-summary/commit/993023acafd72379c19129f067d4eb0c9b816345)) - renovate[bot]
+
+- - -
+
 ## [v1.13.16](https://github.com/PixiBixi/freshrss-summary/compare/a50fbcba06abd699e5a51040256f9520dc4f2245..v1.13.16) - 2026-12-15
 #### Bug Fixes
 - (**deps**) update dependency fastapi to v0.168.1 (#174) - ([a50fbcb](https://github.com/PixiBixi/freshrss-summary/commit/a50fbcba06abd699e5a51040256f9520dc4f2245)) - renovate[bot]
