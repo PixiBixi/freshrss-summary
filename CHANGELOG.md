@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.18](https://github.com/PixiBixi/freshrss-summary/compare/d2bfca82b4c436d43cce1967b0d7ef094af0d9d4..v1.13.18) - 2026-12-16
+#### Bug Fixes
+- (**deps**) update dependency prometheus-client to v0.27.0 (#177) - ([d2bfca8](https://github.com/PixiBixi/freshrss-summary/commit/d2bfca82b4c436d43cce1967b0d7ef094af0d9d4)) - renovate[bot]
+
+- - -
+
 ## [v1.13.17](https://github.com/PixiBixi/freshrss-summary/compare/993023acafd72379c19129f067d4eb0c9b816345..v1.13.17) - 2026-12-15
 #### Bug Fixes
 - (**deps**) update dependency pyyaml to v6.0.5 (#176) - ([993023a](https://github.com/PixiBixi/freshrss-summary/commit/993023acafd72379c19129f067d4eb0c9b816345)) - renovate[bot]
