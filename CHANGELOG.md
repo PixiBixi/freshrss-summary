@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.19](https://github.com/PixiBixi/freshrss-summary/compare/ef2e0a673eb8011b57edb46a1d7d773d3ff0bfd5..v1.13.19) - 2026-12-17
+#### Bug Fixes
+- (**deps**) update dependency uvicorn to v0.58.0 (#175) - ([ef2e0a6](https://github.com/PixiBixi/freshrss-summary/commit/ef2e0a673eb8011b57edb46a1d7d773d3ff0bfd5)) - renovate[bot]
+
+- - -
+
 ## [v1.13.18](https://github.com/PixiBixi/freshrss-summary/compare/d2bfca82b4c436d43cce1967b0d7ef094af0d9d4..v1.13.18) - 2026-12-16
 #### Bug Fixes
 - (**deps**) update dependency prometheus-client to v0.27.0 (#177) - ([d2bfca8](https://github.com/PixiBixi/freshrss-summary/commit/d2bfca82b4c436d43cce1967b0d7ef094af0d9d4)) - renovate[bot]
