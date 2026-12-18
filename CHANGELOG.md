@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.21](https://github.com/PixiBixi/freshrss-summary/compare/cdbb75d8104178a8d3b98fb631c8a1c8baa04015..v1.13.21) - 2026-12-18
+#### Bug Fixes
+- (**deps**) update dependency fastapi to v0.168.3 (#178) - ([cdbb75d](https://github.com/PixiBixi/freshrss-summary/commit/cdbb75d8104178a8d3b98fb631c8a1c8baa04015)) - renovate[bot]
+
+- - -
+
 ## [v1.13.20](https://github.com/PixiBixi/freshrss-summary/compare/d9dc969aab96df652af8eb544897c66d681919e8..v1.13.20) - 2026-12-18
 #### Bug Fixes
 - (**deps**) update dependency python-multipart to v0.0.36 (#179) - ([d9dc969](https://github.com/PixiBixi/freshrss-summary/commit/d9dc969aab96df652af8eb544897c66d681919e8)) - renovate[bot]
