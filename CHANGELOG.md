@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.20](https://github.com/PixiBixi/freshrss-summary/compare/d9dc969aab96df652af8eb544897c66d681919e8..v1.13.20) - 2026-12-18
+#### Bug Fixes
+- (**deps**) update dependency python-multipart to v0.0.36 (#179) - ([d9dc969](https://github.com/PixiBixi/freshrss-summary/commit/d9dc969aab96df652af8eb544897c66d681919e8)) - renovate[bot]
+
+- - -
+
 ## [v1.13.19](https://github.com/PixiBixi/freshrss-summary/compare/ef2e0a673eb8011b57edb46a1d7d773d3ff0bfd5..v1.13.19) - 2026-12-17
 #### Bug Fixes
 - (**deps**) update dependency uvicorn to v0.58.0 (#175) - ([ef2e0a6](https://github.com/PixiBixi/freshrss-summary/commit/ef2e0a673eb8011b57edb46a1d7d773d3ff0bfd5)) - renovate[bot]
