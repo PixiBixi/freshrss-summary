@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.23](https://github.com/PixiBixi/freshrss-summary/compare/805bb2dfc878ae6bee9bb04b0a5ed6a0769efb2c..v1.13.23) - 2026-12-19
+#### Bug Fixes
+- (**deps**) update dependency python-multipart to v0.0.37 (#181) - ([805bb2d](https://github.com/PixiBixi/freshrss-summary/commit/805bb2dfc878ae6bee9bb04b0a5ed6a0769efb2c)) - renovate[bot]
+
+- - -
+
 ## [v1.13.22](https://github.com/PixiBixi/freshrss-summary/compare/f0cffb875253c2a48634d1b35c61a1a11d23f3a3..v1.13.22) - 2026-12-19
 #### Miscellaneous Chores
 - (**deps**) update step-security/harden-runner action to v2.24.1 (#180) - ([f0cffb8](https://github.com/PixiBixi/freshrss-summary/commit/f0cffb875253c2a48634d1b35c61a1a11d23f3a3)) - renovate[bot]
