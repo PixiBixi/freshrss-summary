@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.22](https://github.com/PixiBixi/freshrss-summary/compare/f0cffb875253c2a48634d1b35c61a1a11d23f3a3..v1.13.22) - 2026-12-19
+#### Miscellaneous Chores
+- (**deps**) update step-security/harden-runner action to v2.24.1 (#180) - ([f0cffb8](https://github.com/PixiBixi/freshrss-summary/commit/f0cffb875253c2a48634d1b35c61a1a11d23f3a3)) - renovate[bot]
+
+- - -
+
 ## [v1.13.21](https://github.com/PixiBixi/freshrss-summary/compare/cdbb75d8104178a8d3b98fb631c8a1c8baa04015..v1.13.21) - 2026-12-18
 #### Bug Fixes
 - (**deps**) update dependency fastapi to v0.168.3 (#178) - ([cdbb75d](https://github.com/PixiBixi/freshrss-summary/commit/cdbb75d8104178a8d3b98fb631c8a1c8baa04015)) - renovate[bot]
