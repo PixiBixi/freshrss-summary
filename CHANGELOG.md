@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.24](https://github.com/PixiBixi/freshrss-summary/compare/34899ae3b81a26986ecf824037077dc9133cc78b..v1.13.24) - 2026-12-21
+#### Miscellaneous Chores
+- (**deps**) update dependency apscheduler to v3.11.4 (#182) - ([34899ae](https://github.com/PixiBixi/freshrss-summary/commit/34899ae3b81a26986ecf824037077dc9133cc78b)) - renovate[bot]
+
+- - -
+
 ## [v1.13.23](https://github.com/PixiBixi/freshrss-summary/compare/805bb2dfc878ae6bee9bb04b0a5ed6a0769efb2c..v1.13.23) - 2026-12-19
 #### Bug Fixes
 - (**deps**) update dependency python-multipart to v0.0.37 (#181) - ([805bb2d](https://github.com/PixiBixi/freshrss-summary/commit/805bb2dfc878ae6bee9bb04b0a5ed6a0769efb2c)) - renovate[bot]
