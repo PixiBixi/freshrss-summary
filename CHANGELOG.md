@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.25](https://github.com/PixiBixi/freshrss-summary/compare/fcca02d0203a5c737b8b02fbd5e476ad504e63b6..v1.13.25) - 2026-12-22
+#### Miscellaneous Chores
+- (**deps**) update dependency prek to v0.6.2 (#183) - ([fcca02d](https://github.com/PixiBixi/freshrss-summary/commit/fcca02d0203a5c737b8b02fbd5e476ad504e63b6)) - renovate[bot]
+
+- - -
+
 ## [v1.13.24](https://github.com/PixiBixi/freshrss-summary/compare/34899ae3b81a26986ecf824037077dc9133cc78b..v1.13.24) - 2026-12-21
 #### Miscellaneous Chores
 - (**deps**) update dependency apscheduler to v3.11.4 (#182) - ([34899ae](https://github.com/PixiBixi/freshrss-summary/commit/34899ae3b81a26986ecf824037077dc9133cc78b)) - renovate[bot]
