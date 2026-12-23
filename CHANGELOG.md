@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.27](https://github.com/PixiBixi/freshrss-summary/compare/db0fb2c0b0302d646853a3a10ab41571d76e4ab9..v1.13.27) - 2026-12-23
+#### Bug Fixes
+- (**deps**) update dependency fastapi to v0.168.4 (#185) - ([db0fb2c](https://github.com/PixiBixi/freshrss-summary/commit/db0fb2c0b0302d646853a3a10ab41571d76e4ab9)) - renovate[bot]
+
+- - -
+
 ## [v1.13.26](https://github.com/PixiBixi/freshrss-summary/compare/f09614efdf0662465a0a3c720cf2f801929d471d..v1.13.26) - 2026-12-23
 #### Miscellaneous Chores
 - (**deps**) update j178/prek-action action to v3.1.3 (#184) - ([f09614e](https://github.com/PixiBixi/freshrss-summary/commit/f09614efdf0662465a0a3c720cf2f801929d471d)) - renovate[bot]
