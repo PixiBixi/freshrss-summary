@@ -11,6 +11,7 @@ import pytest
 
 import config as config_module
 from db import (
+    _record_seen_ids,
     get_engine,
     get_feed_weights,
     get_meta,
@@ -18,7 +19,6 @@ from db import (
     get_seen_ids,
     init_db,
     load_articles,
-    record_seen_ids,
     save_articles,
     set_articles_read,
     set_engine_for_testing,
@@ -70,6 +70,11 @@ def _article(aid: str, score: float = 5.0) -> dict:
         "summary": "kubernetes",
         "_content": "kubernetes cluster",
     }
+
+
+async def _mark_seen(ids: list[str]) -> None:
+    async with get_engine().begin() as conn:
+        await _record_seen_ids(conn, ids, int(time.time()))
 
 
 def _unread_ids(cfg) -> list[str]:
@@ -126,7 +131,7 @@ def test_import_records_seen_ids_and_keeps_read_rows_read(cfg, tmp_path):
         )
     )
     args = argparse.Namespace(starred=False, file=str(data), dry_run=False, limit=None)
-    _db(cfg, record_seen_ids, ["other"])  # non-empty: init_db's one-off backfill stays out
+    _db(cfg, _mark_seen, ["other"])  # non-empty: init_db's one-off backfill stays out
 
     assert cmd_import(args, cfg) == 0
     assert _db(cfg, get_seen_ids) >= {"i1", "i2"}
@@ -169,7 +174,6 @@ def _starred_client():
             title="kubernetes upgrade",
             url="https://example.com",
             content="kubernetes",
-            summary="",
             feed_title="Feed",
             published=0,
         )
@@ -224,14 +228,11 @@ def test_tune_reads_feed_weights_from_db(cfg):
 
 
 def test_cli_default_db_resolves_inside_tmp_path(tmp_path):
-    from cli import _init_db
+    from cli import _db_session
 
     async def _resolved() -> str:
-        await _init_db({"database": {}})
-        try:
-            return str(get_engine().url.database)
-        finally:
-            await get_engine().dispose()
+        async with _db_session({"database": {}}) as engine:
+            return str(engine.url.database)
 
     try:
         resolved = asyncio.run(_resolved())

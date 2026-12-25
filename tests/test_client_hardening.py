@@ -27,19 +27,11 @@ def test_http_url_kept():
     assert FreshRSSClient._parse_item(_item()).url == "https://example.com/a"
 
 
-def test_summary_strips_html_before_truncating():
-    item = _item(summary={"content": "<p>Hello <b>world</b></p>" + "<a href='x'>y</a>" * 200})
-    summary = FreshRSSClient._parse_item(item).summary
-    assert "<" not in summary
-    assert summary.startswith("Hello world")
-    assert len(summary) <= 300
+def test_title_entities_decoded():
+    item = _item(title="GKE &amp; Argo&nbsp;CD &#8217;26")
+    assert FreshRSSClient._parse_item(item).title == "GKE & Argo\xa0CD \u201926"
 
 
-def test_title_and_summary_entities_decoded():
-    item = _item(
-        title="GKE &amp; Argo&nbsp;CD &#8217;26",
-        summary={"content": "<p>AT&amp;T&nbsp;uses &lt;k8s&gt;</p>"},
-    )
-    article = FreshRSSClient._parse_item(item)
-    assert article.title == "GKE & Argo\xa0CD \u201926"
-    assert article.summary == "AT&T uses"
+def test_oversized_numeric_entity_in_title_does_not_raise():
+    item = _item(title="a &#" + "1" * 5000 + ";")
+    assert FreshRSSClient._parse_item(item).title == "a \ufffd"

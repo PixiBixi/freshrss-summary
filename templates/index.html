@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex" />
   <title>FreshRSS Summary</title>
-  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="manifest" href="/static/manifest.webmanifest" />
-  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v={{ static_version }}" />
+  <link rel="manifest" href="/static/manifest.webmanifest?v={{ static_version }}" />
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v={{ static_version }}" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="FreshRSS" />
@@ -37,8 +37,8 @@
     })();
   </script>
   <link rel="preload" href="/static/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="/static/css/fonts.css" />
-  <link rel="stylesheet" href="/static/css/app.css" />
+  <link rel="stylesheet" href="/static/css/fonts.css?v={{ static_version }}" />
+  <link rel="stylesheet" href="/static/css/app.css?v={{ static_version }}" />
 </head>
 <body>
   <a class="skip" href="#list" data-i18n="a11y.skip">Aller aux articles</a>
@@ -107,10 +107,10 @@
   <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <script>window._AUTH = {{ authenticated | tojson }}; window._USER = {{ username | tojson }};</script>
-  <script src="/static/js/i18n.js"></script>
-  <script src="/static/js/state.js"></script>
-  <script src="/static/js/api.js"></script>
-  <script src="/static/js/render.js"></script>
-  <script src="/static/js/ui.js"></script>
+  <script defer src="/static/js/i18n.js?v={{ static_version }}"></script>
+  <script defer src="/static/js/state.js?v={{ static_version }}"></script>
+  <script defer src="/static/js/api.js?v={{ static_version }}"></script>
+  <script defer src="/static/js/render.js?v={{ static_version }}"></script>
+  <script defer src="/static/js/ui.js?v={{ static_version }}"></script>
 </body>
 </html>

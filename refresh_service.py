@@ -18,12 +18,14 @@ import logging
 import math
 import os
 import time
+import traceback
 from collections.abc import AsyncIterator, Awaitable, Callable
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import metrics
 from config import ConfigDict, get_config
 from db import (
     clear_pending_sync,
@@ -40,7 +42,6 @@ from db import (
     sync_articles,
 )
 from freshrss_client import get_shared_client
-from metrics import _get_metrics, _update_prom_cache
 from models import ArticleDict, DbArticleRow, strip_content
 from pipeline import fetch_and_score_incremental_iter, rescore_chunk
 from scorer import DEFAULT_TOPICS, build_topics
@@ -56,6 +57,10 @@ Emit = Callable[[Event], None]
 # ---------------------------------------------------------------------------
 
 
+def _by_score(articles: list[ArticleDict]) -> list[ArticleDict]:
+    return sorted(articles, key=lambda a: a["score"], reverse=True)
+
+
 class Cache:
     def __init__(self):
         self.articles: list[ArticleDict] = []
@@ -66,7 +71,6 @@ class Cache:
         self.initialized: bool = False  # True after first populate() completes post-lifespan
         self.load_progress: str = ""
         self.error: str | None = None
-        self.refresh_task: asyncio.Task | None = None
         self.trending_alerted: set[tuple[str, int]] = set()
 
     def try_begin_loading(self) -> bool:
@@ -100,11 +104,17 @@ class Cache:
         # Single choke point for the cache: `_content` holds the full article text
         # (~10 kB each) and is only needed on the way to the DB. Keeping it here
         # would both bloat memory and leak it through the public /api/articles.
-        self.articles = [strip_content(a) for a in articles]
+        # Kept best score first: /api/articles relies on it to skip its default sort.
+        self.articles = _by_score([strip_content(a) if "_content" in a else a for a in articles])
         self.last_refresh = last_refresh
         self.total_fetched = total_fetched
         self.all_topics = sorted({t for a in self.articles for t in a["matched_topics"]})
         self.initialized = True
+
+    def restore(self, restored: list[ArticleDict]) -> None:
+        """Put articles marked unread back, at their score rank."""
+        ids = {a["id"] for a in restored}
+        self.articles = _by_score([a for a in self.articles if a["id"] not in ids] + restored)
 
     def apply(self, event: Event) -> None:
         """Apply the private state fields of a refresh event."""
@@ -114,11 +124,29 @@ class Cache:
             self.error = event["_cache_error"]
 
 
+# Modules whose RuntimeError messages are static text written for the user.
+_USER_FACING_SOURCES = frozenset(
+    str(Path(__file__).with_name(name)) for name in ("config.py", "freshrss_client.py")
+)
+
+
+def public_error(e: BaseException) -> str:
+    """
+    Error text safe for clients: /api/status is public and exception messages
+    can carry internal URLs. The full detail stays in the server log.
+    """
+    frames = traceback.extract_tb(e.__traceback__)
+    if isinstance(e, RuntimeError) and frames and frames[-1].filename in _USER_FACING_SOURCES:
+        return f"{type(e).__name__}: {e}"
+    return type(e).__name__
+
+
 def error_event(e: BaseException) -> Event:
+    message = public_error(e)
     return {
         "type": "error",
-        "message": str(e),
-        "_cache_error": f"{type(e).__name__}: {e}",
+        "message": message,
+        "_cache_error": message,
         "_load_progress": "Erreur",
     }
 
@@ -176,10 +204,8 @@ async def persist_refresh(outcome: RefreshOutcome, elapsed: float, cache: Cache 
     else:
         articles = cache.articles  # nothing changed: skip reloading the table
     cache.populate(articles, float(refreshed_at), outcome.total_fetched)
-    m = _get_metrics()
-    m.refreshes.inc()
-    m.refresh_dur.observe(elapsed)
-    _update_prom_cache(cache.articles, cache.last_refresh)
+    metrics.refreshes.inc()
+    metrics.refresh_dur.observe(elapsed)
 
 
 async def run_refresh(
@@ -397,11 +423,10 @@ async def rescore_compute(
         _RESCORE_CPUS,
         count / elapsed if elapsed else 0,
     )
-    m = _get_metrics()
-    m.rescores.inc()
-    m.rescore_dur.observe(elapsed)
-    m.rescore_articles.observe(count)
-    m.rescore_workers.set(workers)
+    metrics.rescores.inc()
+    metrics.rescore_dur.observe(elapsed)
+    metrics.rescore_articles.observe(count)
+    metrics.rescore_workers.set(workers)
 
     merged.sort(key=lambda a: a["score"], reverse=True)
     return count, merged
@@ -439,7 +464,6 @@ async def persist_rescore(
     cache.populate(
         article_dicts, refresh_time if refresh_time is not None else time.time(), total_fetched
     )
-    _update_prom_cache(cache.articles, cache.last_refresh)
 
 
 async def rescore_job(cache: Cache) -> None:

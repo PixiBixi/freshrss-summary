@@ -1,5 +1,7 @@
 """Unit tests for scorer.py - pure functions, no I/O."""
 
+import time
+
 import pytest
 
 from models import Article
@@ -20,7 +22,6 @@ def make_article(**kwargs) -> Article:
         title="Test Article",
         url="https://example.com",
         content="",
-        summary="",
         feed_title="Test Feed",
         published=1_000_000,
     )
@@ -51,6 +52,9 @@ class TestStripHtml:
         assert "line2" in result
         assert "<" not in result
 
+    def test_attribute_containing_lt_is_one_tag(self):
+        assert _strip_html('x<a title="a<b">y</a> 1 < 2') == "x y  1 < 2"
+
 
 # ── to_plain_text ───────────────────────────────────────────────────────────
 
@@ -69,21 +73,40 @@ class TestToPlainText:
     def test_drops_tags_decodes_entities_collapses_whitespace(self):
         assert to_plain_text("<p>GKE &amp; Argo&nbsp;CD</p>\n\n<b>x</b>") == "GKE & Argo CD x"
 
-    @pytest.mark.parametrize("raw", _HTML_SAMPLES)
-    def test_idempotent(self, raw):
-        once = to_plain_text(raw)
-        assert to_plain_text(once) == once
+    def test_escaped_code_is_kept(self):
+        raw = "<p>if a &lt; b and c &gt; d then List&lt;String&gt; x</p>"
+        assert to_plain_text(raw) == "if a < b and c > d then List<String> x"
+
+    def test_entities_decoded_once(self):
+        assert to_plain_text("&amp;lt;b&amp;gt;") == "&lt;b&gt;"
+
+    @pytest.mark.parametrize(
+        "raw",
+        ["&lt; " * 100_000, "<" * 100_000, "<a " * 100_000, "<>" * 100_000, "><" * 100_000],
+        ids=["escaped", "lt-run", "open-tags", "empty-tags", "gt-lt"],
+    )
+    def test_linear_on_adversarial_input(self, raw):
+        """Generous bound: linear is a few ms, the quadratic version took over 10 s."""
+        t0 = time.perf_counter()
+        to_plain_text(raw)
+        assert time.perf_counter() - t0 < 1.0
+
+    def test_oversized_numeric_entity_does_not_raise(self):
+        """html.unescape hits CPython's int digit limit and raises ValueError."""
+        assert to_plain_text("a &#" + "1" * 5000 + "; &amp; b") == "a \ufffd & b"
 
     @pytest.mark.parametrize("raw", _HTML_SAMPLES)
     def test_scoring_identical_for_raw_and_stored_text(self, raw):
-        """The DB stores to_plain_text(content): a rescore must match the ingest score."""
+        """The DB stores `_content`, scored as is by a rescore: it must match the ingest score."""
         topics = [
             make_topic("SRE", ["site reliability", "reliability", "argo cd"], weight=1.5),
-            make_topic("K8s", ["gke", "kubectl", "at&t"]),
+            make_topic("K8s", ["gke", "kubectl", "at&t", "script"]),
         ]
         from_raw = score_article(make_article(title="GKE &amp; SRE", content=raw), topics)
         stored = from_raw.to_dict()["_content"]
-        from_db = score_article(make_article(title="GKE &amp; SRE", content=stored), topics)
+        from_db = score_article(
+            make_article(title="GKE &amp; SRE", content=stored), topics, content_is_plain=True
+        )
         assert from_db.to_dict() == from_raw.to_dict()
 
     def test_entities_decoded_before_keyword_matching(self):
@@ -446,7 +469,6 @@ class TestSubstringGate:
             title=title,
             url="u",
             content=content,
-            summary="",
             feed_title="Feed",
             published=0,
         )
@@ -466,7 +488,6 @@ class TestSubstringGate:
             title="podcast episode",
             url="u",
             content="",
-            summary="",
             feed_title="F",
             published=0,
         )

@@ -3,7 +3,7 @@ services:
   # FreshRSS Summary - Article scoring UI (${FRESHRSS_SUMMARY_HOST})
   # ==========================================================================
   freshrss-summary:
-    image: ghcr.io/pixibixi/freshrss-summary:latest
+    image: ghcr.io/pixibixi/freshrss-summary:1.13.27
     container_name: freshrss-summary
     restart: always
     networks:
@@ -21,6 +21,9 @@ services:
       - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}
       - TELEGRAM_WEBHOOK_SECRET=${TELEGRAM_WEBHOOK_SECRET}
       - PUBLIC_URL=https://${FRESHRSS_SUMMARY_HOST}
+      - SESSION_HTTPS_ONLY=true
+      # Trust Traefik's X-Forwarded-For, or every client shares one login rate-limit bucket.
+      - FORWARDED_ALLOW_IPS=${FORWARDED_ALLOW_IPS:-172.16.0.0/12}
     labels:
       - traefik.enable=true
       - traefik.http.routers.freshrss-summary.rule=Host(`${FRESHRSS_SUMMARY_HOST}`)

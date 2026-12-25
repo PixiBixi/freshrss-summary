@@ -126,7 +126,9 @@ def rescore_articles(
     result = []
     for r in raw:
         art = article_from_row(r)
-        scored = score_article(art, topics, title_weight, feed_weights=feed_weights)
+        scored = score_article(
+            art, topics, title_weight, feed_weights=feed_weights, content_is_plain=True
+        )
         if scored.score >= min_score:
             result.append(scored.to_dict())
     result.sort(key=lambda a: a["score"], reverse=True)

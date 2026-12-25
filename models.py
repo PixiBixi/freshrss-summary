@@ -10,7 +10,6 @@ class Article:
     title: str
     url: str
     content: str
-    summary: str
     feed_title: str
     published: int  # Unix timestamp
     categories: list[str] = field(default_factory=list)
@@ -74,8 +73,7 @@ def article_from_row(row: dict[str, Any]) -> Article:
         id=row["id"],
         title=row["title"],
         url=row["url"],
-        content=row["content"],
-        summary="",
+        content=row["content"] or "",
         feed_title=row["feed_title"],
         published=row["published"],
     )

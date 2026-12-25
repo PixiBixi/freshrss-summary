@@ -74,11 +74,6 @@ class TestParseItem:
         item = make_item()  # has summary.content, no top-level content
         assert FreshRSSClient._parse_item(item).content == "<p>Article content here</p>"
 
-    def test_summary_truncated_at_300(self):
-        item = make_item(summary={"content": "x" * 500})
-        article = FreshRSSClient._parse_item(item)
-        assert len(article.summary) == 300
-
     def test_categories_system_labels_filtered(self):
         item = make_item(
             categories=[

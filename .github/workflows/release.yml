@@ -134,7 +134,7 @@ jobs:
       - name: Set chart version and lowercase owner
         run: |
           VERSION="${{ needs.release.outputs.tag_name }}"
-          sed -i "s/^version: .*/version: ${VERSION#v}/" helm/freshrss-summary/Chart.yaml
+          sed -i -e "s/^version: .*/version: ${VERSION#v}/" -e "s/^appVersion: .*/appVersion: \"${VERSION#v}\"/" helm/freshrss-summary/Chart.yaml
           echo "OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
 
       - uses: bsord/helm-push@51f937208fed71540ab5ec5215cf9b3ecae9c7b7 # v4.2.0

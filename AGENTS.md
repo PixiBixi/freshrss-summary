@@ -20,7 +20,7 @@ L'utilisateur est SRE/Platform Engineer - les topics prioritaires sont SRE, GKE,
 | `db.py` | Persistance async SQLAlchemy Core (SQLite/MySQL/PostgreSQL) |
 | `scheduler.py` | Utilitaires asyncio génériques pour les tâches périodiques (refresh, digest) |
 | `telegram_digest.py` | Digest Telegram (`/digest`), alertes trending, rappels de snooze |
-| `metrics.py` | Registry Prometheus, mis à jour depuis le cache in-memory |
+| `metrics.py` | Registry Prometheus dédié ; gauges du cache calculées au scrape de `/metrics` |
 | `logging_config.py` | Config `logging.config.dictConfig` (root + loggers uvicorn) |
 | `cli.py` | CLI offline : `check`, `stats`, `fetch`, `rescore`, `import`, `tune` |
 | `templates/index.html` | HTML pur - structure seulement |

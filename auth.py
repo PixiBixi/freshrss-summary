@@ -3,6 +3,7 @@
 import asyncio
 import collections
 import hashlib
+import hmac
 import logging
 import os
 import secrets
@@ -23,12 +24,16 @@ def hash_password(plain: str) -> str:
     return salt.hex() + ":" + key.hex()
 
 
+# Well-formed hash matching no password: verified when the username does not exist.
+DUMMY_PASSWORD_HASH = "00" * 16 + ":" + "00" * 64
+
+
 def verify_password(plain: str, stored: str) -> bool:
     """Verify a plaintext password against a stored 'salt_hex:hash_hex' string."""
     try:
         salt_hex, key_hex = stored.split(":", 1)
         key = hashlib.scrypt(plain.encode(), salt=bytes.fromhex(salt_hex), n=16384, r=8, p=1)
-        return key.hex() == key_hex
+        return hmac.compare_digest(key.hex(), key_hex)
     except Exception:  # broad catch intentional: any malformed hash → reject
         return False
 

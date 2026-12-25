@@ -184,11 +184,12 @@ class TestCompactArticles:
         assert "nope" in resp.json()["detail"]
         assert "_content" in resp.json()["detail"]
 
-    async def test_summary_chars_strips_html_and_truncates(self, client):
-        art = dict(_ARTICLE, summary="<p>Hello   <b>world</b></p>\n<p>again</p>")
+    async def test_summary_chars_truncates_without_stripping(self, client):
+        # Stored summaries are plain text: "<" is content, not markup.
+        art = dict(_ARTICLE, summary="List<String> x and more")
         cache.articles = [art]
-        data = (await client.get("/api/articles?fields=id,summary&summary_chars=11")).json()
-        assert data["articles"][0]["summary"] == "Hello world"
+        data = (await client.get("/api/articles?fields=id,summary&summary_chars=14")).json()
+        assert data["articles"][0]["summary"] == "List<String> x"
         # The shared cache dict must not be rewritten.
         assert cache.articles[0]["summary"] == art["summary"]
 
@@ -836,10 +837,9 @@ class TestRescoreCompute:
 
 class TestRefreshPersistence:
     async def test_noop_refresh_updates_last_refresh_and_metrics(self, db_engine):
-        from prometheus_client import REGISTRY
-
         import app as app_module
         from db import get_meta, get_seen_ids
+        from metrics import REGISTRY
 
         cache.last_refresh = None
         before = REGISTRY.get_sample_value("freshrss_refreshes_total") or 0.0
@@ -851,6 +851,7 @@ class TestRefreshPersistence:
         assert int(await get_meta("last_refresh")) == int(cache.last_refresh)
         assert cache.total_fetched == 5
         assert REGISTRY.get_sample_value("freshrss_refreshes_total") == before + 1
+        await app_module.metrics()  # cache gauges are computed at scrape time
         assert REGISTRY.get_sample_value(
             "freshrss_last_refresh_timestamp_seconds"
         ) == pytest.approx(cache.last_refresh)

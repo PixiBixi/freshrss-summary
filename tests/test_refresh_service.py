@@ -117,8 +117,9 @@ async def test_refresh_job_reports_failure_as_error_event(db):
         await refresh_job(cache, forwarded.append)
 
     assert forwarded[-1]["type"] == "error"
-    assert forwarded[-1]["message"] == "boom"
-    assert cache.error == "RuntimeError: boom"
+    # Not raised by config or the FreshRSS client: the message stays server-side.
+    assert forwarded[-1]["message"] == "RuntimeError"
+    assert cache.error == "RuntimeError"
     assert cache.load_progress == "Erreur"
 
 

@@ -18,6 +18,9 @@ LOGGING_CONFIG = {
     },
     "root": {"level": "INFO", "handlers": ["default"]},
     "loggers": {
+        # httpx logs every request URL at INFO, and the Telegram URL embeds the bot token.
+        "httpx": {"level": "WARNING"},
+        "httpcore": {"level": "WARNING"},
         "uvicorn": {"handlers": ["default"], "level": "INFO", "propagate": False},
         "uvicorn.error": {"handlers": ["default"], "level": "INFO", "propagate": False},
         "uvicorn.access": {"handlers": ["default"], "level": "INFO", "propagate": False},

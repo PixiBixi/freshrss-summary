@@ -3,29 +3,32 @@
 import time
 
 import pytest
+from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError
 
 from db import (
+    DB_CHUNK_SIZE,
+    _record_seen_ids,
     add_pending_sync,
     add_snooze,
+    bookmark_articles,
     clear_pending_sync,
     count_unread_articles,
     delete_snooze,
     get_bookmarked_ids,
     get_due_snoozes,
+    get_engine,
     get_feed_weights,
     get_meta,
     get_pending_sync,
     get_scoring_config,
     get_seen_ids,
     get_user_hash,
-    has_users,
     iter_for_rescore,
     list_snoozes,
     load_articles,
     load_articles_by_ids,
     load_read_articles,
-    record_seen_ids,
     save_articles,
     set_articles_read,
     set_articles_unread,
@@ -39,6 +42,11 @@ from db import (
 
 async def load_for_rescore(page_size: int = 2000) -> list:
     return [r async for page in iter_for_rescore(page_size) for r in page]
+
+
+async def _mark_seen(ids: list[str]) -> None:
+    async with get_engine().begin() as conn:
+        await _record_seen_ids(conn, ids, int(time.time()))
 
 
 def _article(
@@ -250,13 +258,6 @@ class TestBookmarks:
 
 
 class TestUsers:
-    async def test_has_users_empty(self, db):
-        assert await has_users() is False
-
-    async def test_has_users_after_insert(self, db):
-        await upsert_user("alice", "hash")
-        assert await has_users() is True
-
     async def test_get_user_hash_existing(self, db):
         await upsert_user("alice", "myhash")
         result = await get_user_hash("alice")
@@ -291,6 +292,25 @@ class TestPendingSync:
         await add_pending_sync(["1"])  # duplicate
         ids = await get_pending_sync()
         assert ids.count("1") == 1
+
+    @pytest.mark.parametrize(
+        ("add", "get"),
+        [(add_pending_sync, get_pending_sync), (bookmark_articles, get_bookmarked_ids)],
+    )
+    async def test_more_ids_than_a_chunk(self, db, add, get):
+        ids = [f"id-{i}" for i in range(DB_CHUNK_SIZE * 2 + 1)]
+        bound: list[int] = []
+
+        def _spy(conn, cursor, statement, parameters, context, executemany):
+            if not executemany:
+                bound.append(len(parameters))
+
+        await add(ids[:10])
+        event.listen(db.sync_engine, "before_cursor_execute", _spy)
+        await add(ids)
+
+        assert set(await get()) == set(ids)
+        assert max(bound) <= DB_CHUNK_SIZE
 
     async def test_clear_removes_ids(self, db):
         await add_pending_sync(["1", "2"])
@@ -445,7 +465,7 @@ class TestSaveArticlesConcurrentRead:
 class TestSeenIdsConsistency:
     async def test_rescore_forgets_seen_ids_of_dropped_articles(self, db):
         await save_articles([_article(id="1"), _article(id="2")], total_fetched=2)
-        await record_seen_ids(["1", "2", "below-min"])
+        await _mark_seen(["1", "2", "below-min"])
 
         await save_articles([_article(id="2")], total_fetched=2)
 
@@ -454,7 +474,7 @@ class TestSeenIdsConsistency:
         assert await get_seen_ids() == {"2", "below-min"}
 
     async def test_sync_records_and_forgets_seen_ids(self, db):
-        await record_seen_ids(["gone"])
+        await _mark_seen(["gone"])
         await sync_articles([_article(id="new")], {"gone"}, 1, processed_ids=["new", "below-min"])
         assert await get_seen_ids() == {"new", "below-min"}
 
@@ -562,3 +582,49 @@ class TestPlainTextMigration:
         finally:
             await db_module.get_engine().dispose()
             db_module.set_engine_for_testing(None)
+
+    async def test_resumes_after_crash_without_stripping_twice(self, tmp_path, monkeypatch):
+        """to_plain_text is single pass: rows of a committed chunk must not go through it again."""
+        from sqlalchemy import delete, insert, select
+
+        import db as db_module
+
+        url = f"sqlite+aiosqlite:///{tmp_path / 'm.db'}"
+        await db_module.init_db(url)
+        t = db_module.articles_table
+        monkeypatch.setattr(db_module, "DB_CHUNK_SIZE", 1)
+        real = db_module.to_plain_text
+
+        def _crash_on_second(text):
+            if "second" in text:
+                raise RuntimeError("crash")
+            return real(text)
+
+        try:
+            async with db_module.get_engine().begin() as conn:
+                await conn.execute(
+                    insert(t),
+                    [
+                        {"id": i, "title": "t", "content": c, "fetched_at": 1}
+                        for i, c in (("a", "<p>List&lt;K8s&gt;</p>"), ("b", "<p>second</p>"))
+                    ],
+                )
+                await conn.execute(delete(db_module.meta_table))
+            monkeypatch.setattr(db_module, "to_plain_text", _crash_on_second)
+            with pytest.raises(RuntimeError):
+                await db_module._migrate_content_to_plain_text()
+            monkeypatch.setattr(db_module, "to_plain_text", real)
+            await db_module._migrate_content_to_plain_text()
+
+            async with db_module.get_engine().connect() as conn:
+                rows = (await conn.execute(select(t.c.content).order_by(t.c.id))).scalars().all()
+            assert rows == ["List<K8s>", "second"]
+        finally:
+            await db_module.get_engine().dispose()
+            db_module.set_engine_for_testing(None)
+
+
+async def test_scored_content_is_stored_as_is(db):
+    """Already stripped at scoring: a second pass would drop `List<K8s>`."""
+    await save_articles([_article(id="1") | {"_content": "List<K8s> &lt;b&gt;"}], total_fetched=1)
+    assert (await load_for_rescore())[0]["content"] == "List<K8s> &lt;b&gt;"
