@@ -86,9 +86,15 @@ def score_article(
     topics: list[TopicConfig],
     title_weight: int = 3,
     feed_weights: dict[str, float] | None = None,
+    content_is_plain: bool = False,
 ) -> ScoredArticle:
-    title_lower = html.unescape(article.title).lower()
-    stripped_content = to_plain_text(article.content)
+    """
+    Score one article. `content_is_plain` is for text read back from the DB, already
+    through to_plain_text: a second pass would drop decoded code such as `List<T>`.
+    """
+    # Not redundant: `cli.py import --file` feeds titles that are still escaped.
+    title_lower = unescape_entities(article.title).lower()
+    stripped_content = article.content if content_is_plain else to_plain_text(article.content)
     content_lower = stripped_content.lower()
 
     matched_topics: dict[str, float] = {}
@@ -193,7 +199,23 @@ def _strip_html(text: str) -> str:
     """Remove HTML tags from text."""
     if not text:
         return ""
-    return _TAG_RE.sub(" ", text)
+    # Nothing after the last ">" can be a tag. Without this cut, each "<" of an
+    # unclosed run scans to the end of the text: quadratic, on feed-controlled input.
+    end = text.rfind(">") + 1
+    return _TAG_RE.sub(" ", text[:end]) + text[end:]
+
+
+# Far longer than any valid code point, far below CPython's 4300-digit int limit.
+_OVERSIZED_CHARREF_RE = re.compile(r"&#[0-9]{100,};?")
+
+
+def unescape_entities(text: str) -> str:
+    """html.unescape that survives a numeric entity too long for int()."""
+    try:
+        return html.unescape(text)
+    except ValueError:
+        # Same replacement character as html.unescape gives any out-of-range entity.
+        return html.unescape(_OVERSIZED_CHARREF_RE.sub("\ufffd", text))
 
 
 def to_plain_text(text: str) -> str:
@@ -201,17 +223,12 @@ def to_plain_text(text: str) -> str:
     HTML to the plain text that is scored and stored: tags dropped, entities
     decoded, whitespace collapsed.
 
-    Repeated until stable, which makes it idempotent: the DB keeps this output and
-    a rescore runs it again, so both must score the same. A pass either shortens
-    the string or only normalises whitespace, after which the next one is stable.
+    Single pass, NOT idempotent: run it once at ingestion, never on stored text.
+    Decoded `&lt;` is content, a second pass would strip it as a tag.
     """
     if not text:
         return ""
-    while True:
-        out = " ".join(html.unescape(_TAG_RE.sub(" ", text)).split())
-        if out == text:
-            return out
-        text = out
+    return " ".join(unescape_entities(_strip_html(text)).split())
 
 
 DEFAULT_TOPICS: dict[str, Any] = {

@@ -170,9 +170,10 @@ async def _migrate_content_to_plain_text() -> None:
 
     Older releases stored raw HTML, several times the size of the text actually
     scored. Chunked by id with one transaction per chunk so the write lock is
-    never held for long; rerunning after a crash is safe since to_plain_text is
-    idempotent. Space is only given back by `cli.py vacuum`, never run here: it
-    locks the whole DB for minutes.
+    never held for long. to_plain_text must run once per row, so each chunk commits
+    its last id with it and a rerun after a crash resumes from there. Space is
+    only given back by `cli.py vacuum`, never run here: it locks the whole DB for
+    minutes.
     """
     if await get_meta(PLAIN_TEXT_MIGRATION_KEY, "") != "":
         return
@@ -186,7 +187,8 @@ async def _migrate_content_to_plain_text() -> None:
             title=bindparam("b_title"),
         )
     )
-    last_id = ""
+    cursor_key = f"{PLAIN_TEXT_MIGRATION_KEY}_cursor"
+    last_id = await get_meta(cursor_key, "")
     total = 0
     t0 = time.perf_counter()
     while True:
@@ -201,6 +203,7 @@ async def _migrate_content_to_plain_text() -> None:
             ).all()
             if not rows:
                 await _set_meta(conn, PLAIN_TEXT_MIGRATION_KEY, str(int(time.time())))
+                await conn.execute(delete(meta_table).where(meta_table.c.key == cursor_key))
                 break
             params = []
             for id_, title, summary, content in rows:
@@ -214,7 +217,8 @@ async def _migrate_content_to_plain_text() -> None:
                     }
                 )
             await conn.execute(stmt, params)
-        last_id = rows[-1][0]
+            last_id = rows[-1][0]
+            await _set_meta(conn, cursor_key, last_id)
         total += len(rows)
     if total:
         logger.info(
@@ -299,8 +303,8 @@ def _article_to_row(a: dict[str, Any], now: int) -> dict[str, Any]:
         "matched_keywords": json.dumps(a["matched_keywords"]),
         "top_topic": a.get("top_topic"),
         "summary": a["summary"],
-        # Plain text only: no-op for scorer output (idempotent), strips any raw HTML.
-        "content": to_plain_text(a.get("_content", a["summary"]) or ""),
+        # Stored as is: the scorer already ran to_plain_text, a second pass loses text.
+        "content": a.get("_content", a["summary"]) or "",
         "fetched_at": now,
     }
 

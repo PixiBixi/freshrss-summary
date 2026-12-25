@@ -11,7 +11,7 @@ from pipeline import (
     fetch_and_score_incremental_iter,
     rescore_articles,
 )
-from scorer import TopicConfig
+from scorer import TopicConfig, score_articles
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -140,6 +140,23 @@ class TestRescoreArticles:
         }
         # Applied once, on the final topic score: never compounded across rescores.
         assert {a["id"]: a["score"] for a in second}["1"] == unweighted["1"] * 0.2
+
+    def test_rescore_matches_fresh_score_and_keeps_stored_text(self):
+        """Stored text is already plain: stripping it again would drop `List<K8s>`."""
+        art = Article(
+            id="1",
+            title="Generics",
+            url="http://a.com",
+            content="<p>if a &lt; b use List&lt;K8s&gt; on <b>kubernetes</b> &amp;lt;sre&amp;gt;</p>",
+            feed_title="Tech",
+            published=1,
+        )
+        fresh = score_articles([art], _TOPICS, min_score=0.0)[0].to_dict()
+        assert fresh["_content"] == "if a < b use List<K8s> on kubernetes &lt;sre&gt;"
+        assert fresh["matched_keywords"] == ["k8s", "kubernetes", "sre"]
+        row = {k: fresh[k] for k in ("id", "title", "url", "feed_title", "published")}
+        row["content"] = fresh["_content"]
+        assert rescore_articles([row], _TOPICS, min_score=0.0) == [fresh]
 
 
 # ---------------------------------------------------------------------------

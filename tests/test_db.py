@@ -562,3 +562,49 @@ class TestPlainTextMigration:
         finally:
             await db_module.get_engine().dispose()
             db_module.set_engine_for_testing(None)
+
+    async def test_resumes_after_crash_without_stripping_twice(self, tmp_path, monkeypatch):
+        """to_plain_text is single pass: rows of a committed chunk must not go through it again."""
+        from sqlalchemy import delete, insert, select
+
+        import db as db_module
+
+        url = f"sqlite+aiosqlite:///{tmp_path / 'm.db'}"
+        await db_module.init_db(url)
+        t = db_module.articles_table
+        monkeypatch.setattr(db_module, "DB_CHUNK_SIZE", 1)
+        real = db_module.to_plain_text
+
+        def _crash_on_second(text):
+            if "second" in text:
+                raise RuntimeError("crash")
+            return real(text)
+
+        try:
+            async with db_module.get_engine().begin() as conn:
+                await conn.execute(
+                    insert(t),
+                    [
+                        {"id": i, "title": "t", "content": c, "fetched_at": 1}
+                        for i, c in (("a", "<p>List&lt;K8s&gt;</p>"), ("b", "<p>second</p>"))
+                    ],
+                )
+                await conn.execute(delete(db_module.meta_table))
+            monkeypatch.setattr(db_module, "to_plain_text", _crash_on_second)
+            with pytest.raises(RuntimeError):
+                await db_module._migrate_content_to_plain_text()
+            monkeypatch.setattr(db_module, "to_plain_text", real)
+            await db_module._migrate_content_to_plain_text()
+
+            async with db_module.get_engine().connect() as conn:
+                rows = (await conn.execute(select(t.c.content).order_by(t.c.id))).scalars().all()
+            assert rows == ["List<K8s>", "second"]
+        finally:
+            await db_module.get_engine().dispose()
+            db_module.set_engine_for_testing(None)
+
+
+async def test_scored_content_is_stored_as_is(db):
+    """Already stripped at scoring: a second pass would drop `List<K8s>`."""
+    await save_articles([_article(id="1") | {"_content": "List<K8s> &lt;b&gt;"}], total_fetched=1)
+    assert (await load_for_rescore())[0]["content"] == "List<K8s> &lt;b&gt;"

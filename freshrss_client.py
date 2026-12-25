@@ -1,6 +1,5 @@
 """FreshRSS Google Reader-compatible API client."""
 
-import html
 import logging
 import threading
 import urllib.parse
@@ -9,7 +8,7 @@ from typing import Any
 import httpx
 
 from models import Article
-from scorer import to_plain_text
+from scorer import unescape_entities
 
 logger = logging.getLogger(__name__)
 
@@ -231,7 +230,7 @@ class FreshRSSClient:
     @staticmethod
     def _parse_item(item: dict[str, Any]) -> Article:
         # Feeds send titles HTML-escaped; the UI and Telegram escape on output.
-        title = html.unescape(item.get("title", "(no title)"))
+        title = unescape_entities(item.get("title", "(no title)"))
         alternates = item.get("alternate", [])
         url = ""
         for alt in alternates:
@@ -265,7 +264,6 @@ class FreshRSSClient:
             title=title,
             url=url,
             content=content,
-            summary=to_plain_text(content)[:300],
             feed_title=feed_title,
             published=item.get("published", 0),
             categories=categories,
