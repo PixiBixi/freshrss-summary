@@ -22,7 +22,6 @@ def make_article(**kwargs) -> Article:
         title="Test Article",
         url="https://example.com",
         content="",
-        summary="",
         feed_title="Test Feed",
         published=1_000_000,
     )
@@ -470,7 +469,6 @@ class TestSubstringGate:
             title=title,
             url="u",
             content=content,
-            summary="",
             feed_title="Feed",
             published=0,
         )
@@ -490,7 +488,6 @@ class TestSubstringGate:
             title="podcast episode",
             url="u",
             content="",
-            summary="",
             feed_title="F",
             published=0,
         )

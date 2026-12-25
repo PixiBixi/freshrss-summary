@@ -187,7 +187,6 @@ class TestIncrementalSeenIds:
                     title="kubernetes" if "relevant" in i else "unrelated topic",
                     url="http://x",
                     content="kubernetes" if "relevant" in i else "unrelated topic",
-                    summary="",
                     feed_title="Feed",
                     published=0,
                 )

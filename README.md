@@ -353,7 +353,7 @@ Public (no session needed, except `show_read`). Returns `{"total": <int>, "artic
 | `limit` | `1000` | Page size; `0` = everything |
 | `offset` | `0` | Pagination offset |
 | `fields` | | Comma-separated keys to return per article (`id`, `title`, `url`, `feed_title`, `published`, `score`, `top_topic`, `matched_topics`, `matched_keywords`, `feed_weight`, `summary`, `bookmarked`, `_read`); unknown key = 400 |
-| `summary_chars` | | Summary as plain text (tags stripped, whitespace collapsed), truncated to N characters |
+| `summary_chars` | | Summary (already stored as plain text) truncated to N characters |
 | `show_read` | `false` | Include read articles (authenticated only, ignored otherwise) |
 
 Feed titles containing a comma cannot be passed to `feeds` / `exclude_feeds`.

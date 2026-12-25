@@ -74,7 +74,7 @@ from metrics import CONTENT_TYPE_LATEST, REGISTRY, _update_prom_cache, generate_
 from models import ArticleDict
 from refresh_service import Cache, refresh_job, rescore_job
 from scheduler import run_daily_at, run_every
-from scorer import DEFAULT_TOPICS, _strip_html
+from scorer import DEFAULT_TOPICS
 from static_assets import VersionedStaticFiles, static_version
 from telegram_digest import (
     TelegramConfig,
@@ -416,7 +416,7 @@ def _shape_article(
 ) -> dict[str, Any]:
     out: dict[str, Any] = {k: a[k] for k in field_list if k in a} if field_list else dict(a)
     if summary_chars is not None and "summary" in out:
-        out["summary"] = " ".join(_strip_html(out["summary"] or "").split())[:summary_chars]
+        out["summary"] = (out["summary"] or "")[:summary_chars]
     return out
 
 

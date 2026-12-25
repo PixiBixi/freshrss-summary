@@ -13,8 +13,6 @@ class Article:
     feed_title: str
     published: int  # Unix timestamp
     categories: list[str] = field(default_factory=list)
-    # Unused: the stored summary is built by ScoredArticle.to_dict(). Kept for callers passing it.
-    summary: str = ""
 
 
 class ArticleDict(TypedDict, total=False):

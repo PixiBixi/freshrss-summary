@@ -423,22 +423,8 @@ async def upsert_articles(articles: list[ArticleDict]) -> set[str]:
 
 async def bookmark_articles(ids: list[str]) -> None:
     """Mark a list of article ids as bookmarked, skipping already-bookmarked ones."""
-    now = int(time.time())
     async with get_engine().begin() as conn:
-        existing = {
-            r[0]
-            for r in (
-                await conn.execute(
-                    select(bookmarks_table.c.id).where(bookmarks_table.c.id.in_(ids))
-                )
-            ).all()
-        }
-        new_ids = [i for i in ids if i not in existing]
-        if new_ids:
-            await conn.execute(
-                insert(bookmarks_table),
-                [{"id": i, "bookmarked_at": now} for i in new_ids],
-            )
+        await _insert_missing(conn, bookmarks_table, ids, bookmarked_at=int(time.time()))
 
 
 _UNREAD_COLUMNS = (
@@ -467,7 +453,7 @@ def _unread_query() -> Select[Any]:
     )
 
 
-def _row_to_article(r: Any) -> ArticleDict:
+def _row_to_article(r: Any, *, read: bool = False) -> ArticleDict:
     return {
         "id": r["id"],
         "title": r["title"],
@@ -479,8 +465,9 @@ def _row_to_article(r: Any) -> ArticleDict:
         "matched_keywords": json.loads(r["matched_keywords"] or "[]"),
         "top_topic": r["top_topic"],
         "summary": r["summary"] or "",
-        "bookmarked": bool(r["bookmarked"]),
-        "_read": False,
+        # Read rows come without the bookmarks join: mark-read drops the bookmark.
+        "bookmarked": False if read else bool(r["bookmarked"]),
+        "_read": read,
     }
 
 
@@ -678,45 +665,12 @@ async def get_seen_ids() -> set[str]:
     return {r[0] for r in rows}
 
 
-async def record_seen_ids(ids: list[str]) -> None:
-    """Mark article IDs as processed, whatever their score."""
-    if not ids:
-        return
-    async with get_engine().begin() as conn:
-        await _record_seen_ids(conn, ids, int(time.time()))
-
-
 async def _record_seen_ids(conn: AsyncConnection, ids: list[str], now: int) -> None:
-    unique = list(dict.fromkeys(ids))
-    for i in range(0, len(unique), DB_CHUNK_SIZE):
-        chunk = unique[i : i + DB_CHUNK_SIZE]
-        existing = {
-            r[0]
-            for r in (
-                await conn.execute(
-                    select(seen_ids_table.c.id).where(seen_ids_table.c.id.in_(chunk))
-                )
-            ).all()
-        }
-        fresh = [{"id": i_, "seen_at": now} for i_ in chunk if i_ not in existing]
-        if fresh:
-            await conn.execute(insert(seen_ids_table), fresh)
-
-
-async def forget_seen_ids(ids: set[str]) -> None:
-    """
-    Drop seen IDs that FreshRSS no longer reports as unread.
-
-    Keeps the table bounded to the size of the upstream unread set instead of
-    growing forever. Callers pass the `removed_ids` the refresh already computed.
-    """
-    if not ids:
-        return
-    async with get_engine().begin() as conn:
-        await _forget_seen_ids(conn, ids)
+    await _insert_missing(conn, seen_ids_table, ids, seen_at=now)
 
 
 async def _forget_seen_ids(conn: AsyncConnection, ids: set[str]) -> None:
+    """Drop seen IDs no longer unread upstream, so the table stays bounded."""
     stale = list(ids)
     for i in range(0, len(stale), DB_CHUNK_SIZE):
         chunk = stale[i : i + DB_CHUNK_SIZE]
@@ -833,23 +787,7 @@ async def load_read_articles(days: int = 7) -> list[ArticleDict]:
             cutoff = int(time.time()) - days * 86400
             q = q.where(articles_table.c.read_at >= cutoff)
         rows = (await conn.execute(q)).mappings().all()
-    return [
-        {
-            "id": r["id"],
-            "title": r["title"],
-            "url": r["url"],
-            "feed_title": r["feed_title"],
-            "published": r["published"],
-            "score": r["score"],
-            "matched_topics": json.loads(r["matched_topics"] or "{}"),
-            "matched_keywords": json.loads(r["matched_keywords"] or "[]"),
-            "top_topic": r["top_topic"],
-            "summary": r["summary"] or "",
-            "bookmarked": False,
-            "_read": True,
-        }
-        for r in rows
-    ]
+    return [_row_to_article(r, read=True) for r in rows]
 
 
 # ---------------------------------------------------------------------------
@@ -883,12 +821,6 @@ async def get_bookmarked_ids() -> set[str]:
 # ---------------------------------------------------------------------------
 # Users / auth
 # ---------------------------------------------------------------------------
-
-
-async def has_users() -> bool:
-    async with get_engine().connect() as conn:
-        row = (await conn.execute(select(users_table.c.username).limit(1))).first()
-    return row is not None
 
 
 async def get_user_hash(username: str) -> str | None:
@@ -943,22 +875,8 @@ async def add_pending_sync(ids: list[str]) -> None:
     """Queue article IDs for deferred mark-as-read sync to FreshRSS."""
     if not ids:
         return
-    now = int(time.time())
     async with get_engine().begin() as conn:
-        existing = {
-            r[0]
-            for r in (
-                await conn.execute(
-                    select(pending_sync_table.c.id).where(pending_sync_table.c.id.in_(ids))
-                )
-            ).all()
-        }
-        new_ids = [i for i in ids if i not in existing]
-        if new_ids:
-            await conn.execute(
-                insert(pending_sync_table),
-                [{"id": i, "queued_at": now} for i in new_ids],
-            )
+        await _insert_missing(conn, pending_sync_table, ids, queued_at=int(time.time()))
     logger.info("Queued %d article(s) for pending FreshRSS sync", len(ids))
 
 
@@ -1042,6 +960,24 @@ async def delete_snooze(article_id: str) -> None:
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
+
+async def _insert_missing(
+    conn: AsyncConnection, table: Table, ids: list[str], **values: Any
+) -> None:
+    """
+    Insert a row (id + values) for every ID the table does not hold yet.
+
+    Chunked to stay under the bound-variable limit. Portable select-then-insert: no dialect upsert.
+    """
+    unique = list(dict.fromkeys(ids))
+    for i in range(0, len(unique), DB_CHUNK_SIZE):
+        chunk = unique[i : i + DB_CHUNK_SIZE]
+        rows = await conn.execute(select(table.c.id).where(table.c.id.in_(chunk)))
+        existing = {r[0] for r in rows}
+        fresh = [{"id": id_, **values} for id_ in chunk if id_ not in existing]
+        if fresh:
+            await conn.execute(insert(table), fresh)
 
 
 async def _set_meta(conn: AsyncConnection, key: str, value: str) -> None:

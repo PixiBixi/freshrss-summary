@@ -184,11 +184,12 @@ class TestCompactArticles:
         assert "nope" in resp.json()["detail"]
         assert "_content" in resp.json()["detail"]
 
-    async def test_summary_chars_strips_html_and_truncates(self, client):
-        art = dict(_ARTICLE, summary="<p>Hello   <b>world</b></p>\n<p>again</p>")
+    async def test_summary_chars_truncates_without_stripping(self, client):
+        # Stored summaries are plain text: "<" is content, not markup.
+        art = dict(_ARTICLE, summary="List<String> x and more")
         cache.articles = [art]
-        data = (await client.get("/api/articles?fields=id,summary&summary_chars=11")).json()
-        assert data["articles"][0]["summary"] == "Hello world"
+        data = (await client.get("/api/articles?fields=id,summary&summary_chars=14")).json()
+        assert data["articles"][0]["summary"] == "List<String> x"
         # The shared cache dict must not be rewritten.
         assert cache.articles[0]["summary"] == art["summary"]
 

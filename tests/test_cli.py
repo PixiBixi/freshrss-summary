@@ -432,7 +432,6 @@ class TestCmdImport:
             title="Starred",
             url="http://x.com",
             content="c",
-            summary="",
             feed_title="Feed",
             published=0,
         )
@@ -502,57 +501,54 @@ class TestCmdTune:
 
 
 class TestCmdDigest:
+    """Runs against the throwaway default DB (see conftest)."""
+
+    @pytest.fixture(autouse=True)
+    def _reset_engine(self):
+        from db import set_engine_for_testing
+
+        yield
+        set_engine_for_testing(None)
+
     def test_prints_digest_returns_0(self, capsys):
         import argparse
-        from unittest.mock import patch
 
-        args = argparse.Namespace(send=False)
         from cli import cmd_digest
 
-        with patch("cli.asyncio.run", new=_run_mock([])):
-            rc = cmd_digest(args, _MINIMAL_CFG)
-
-        assert rc == 0
+        assert cmd_digest(argparse.Namespace(send=False), _MINIMAL_CFG) == 0
 
     def test_db_error_returns_1(self, capsys):
         import argparse
         from unittest.mock import patch
 
-        args = argparse.Namespace(send=False)
         from cli import cmd_digest
 
-        with patch("cli.asyncio.run", new=_run_mock(raises=RuntimeError("db down"))):
-            rc = cmd_digest(args, _MINIMAL_CFG)
+        with patch("db.init_db", side_effect=RuntimeError("db down")):
+            rc = cmd_digest(argparse.Namespace(send=False), _MINIMAL_CFG)
 
         assert rc == 1
+        assert "db down" in capsys.readouterr().out
 
     def test_send_missing_token_returns_1(self, capsys):
         import argparse
-        from unittest.mock import patch
 
-        args = argparse.Namespace(send=True)
         from cli import cmd_digest
 
-        with patch("cli.asyncio.run", new=_run_mock([])):
-            rc = cmd_digest(args, _MINIMAL_CFG)  # _MINIMAL_CFG has no telegram key
-
-        assert rc == 1
+        # _MINIMAL_CFG has no telegram key
+        assert cmd_digest(argparse.Namespace(send=True), _MINIMAL_CFG) == 1
 
     def test_send_success_returns_0(self, capsys):
         import argparse
         from unittest.mock import patch
 
-        args = argparse.Namespace(send=True)
         cfg_with_tg = cast(
             ConfigDict,
-            {
-                **_MINIMAL_CFG,
-                "telegram": {"bot_token": "TOK", "chat_id": "123"},
-            },
+            {**_MINIMAL_CFG, "telegram": {"bot_token": "TOK", "chat_id": "123"}},
         )
         from cli import cmd_digest
 
-        with patch("cli.asyncio.run", new=_run_mock([])):
-            rc = cmd_digest(args, cfg_with_tg)
+        with patch("telegram_digest.send_message") as send:
+            rc = cmd_digest(argparse.Namespace(send=True), cfg_with_tg)
 
         assert rc == 0
+        send.assert_awaited_once()
