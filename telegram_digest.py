@@ -55,10 +55,21 @@ _MONTHS_FR = [
 ]
 
 _TELEGRAM_MAX_LEN = 4096
+_TITLE_MAX_LEN = 200
 
 
-def _html_escape(text: str) -> str:
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+def _title(text: str) -> str:
+    """Escaped title, truncated: one line over 4096 chars makes Telegram reject the message."""
+    if len(text) > _TITLE_MAX_LEN:
+        text = text[: _TITLE_MAX_LEN - 3] + "..."
+    return html.escape(text, quote=False)
+
+
+def _describe_error(exc: Exception) -> str:
+    """Loggable form of a send failure: httpx messages and tracebacks carry the token URL."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"{type(exc).__name__} (HTTP {exc.response.status_code})"
+    return type(exc).__name__
 
 
 def _link(url: str, escaped_title: str) -> str:
@@ -113,7 +124,7 @@ def build_digest(articles: list[ArticleDict]) -> str:
 
     lines: list[str] = [f"📡 <b>FreshRSS Digest</b> - {date_str}", ""]
     for a in top:
-        title = _html_escape(a["title"])
+        title = _title(a["title"])
         score = int(a["score"])
         url = a["url"]
         lines.append(f"<code>{score:>4}↑</code> {_link(url, title)}")
@@ -150,8 +161,8 @@ async def send_digest(tg_cfg: TelegramConfig, articles: list[ArticleDict]) -> No
     try:
         await send_message(tg_cfg, text)
         logger.info("Telegram digest sent (%d chars)", len(text))
-    except Exception:
-        logger.exception("Telegram digest send failed")
+    except Exception as exc:
+        logger.error("Telegram digest send failed: %s", _describe_error(exc))
 
 
 async def check_trending(
@@ -194,12 +205,12 @@ async def check_trending(
         lines = ["📈 <b>Trending topics</b>", ""]
         for topic, recent, prior in alerts:
             vs = f"vs {prior}" if prior else "sans activité récente"
-            lines.append(f"· <b>{_html_escape(topic)}</b>  +{recent} articles ({vs})")
+            lines.append(f"· <b>{html.escape(topic, quote=False)}</b>  +{recent} articles ({vs})")
         try:
             await send_message(tg_cfg, "\n".join(lines))
             logger.info("Trending alert sent: %s", [t for t, _, _ in alerts])
-        except Exception:
-            logger.exception("Trending alert send failed")
+        except Exception as exc:
+            logger.error("Trending alert send failed: %s", _describe_error(exc))
 
     return new_alerted
 
@@ -211,7 +222,7 @@ async def send_snooze_reminders(tg_cfg: TelegramConfig, due: list[SnoozeReminder
     sent: list[str] = []
     for s in due:
         try:
-            title = _html_escape(s["title"])
+            title = _title(s["title"])
             url = s["url"]
             text = f"⏰ <b>Rappel</b>\n{_link(url, title)}"
             snooze_cfg = TelegramConfig(
@@ -221,8 +232,8 @@ async def send_snooze_reminders(tg_cfg: TelegramConfig, due: list[SnoozeReminder
             await send_message(snooze_cfg, text)
             sent.append(s["article_id"])
             logger.info("Snooze reminder sent: %s", s["article_id"])
-        except Exception:
-            logger.exception("Snooze reminder failed for %s", s["article_id"])
+        except Exception as exc:
+            logger.error("Snooze reminder failed for %s: %s", s["article_id"], _describe_error(exc))
     return sent
 
 
@@ -245,5 +256,5 @@ async def register_webhook(tg_cfg: TelegramConfig, public_url: str) -> None:
             )
             r.raise_for_status()
         logger.info("Telegram webhook registered: %s", webhook_url)
-    except Exception:
-        logger.exception("Telegram webhook registration failed")
+    except Exception as exc:
+        logger.error("Telegram webhook registration failed: %s", _describe_error(exc))

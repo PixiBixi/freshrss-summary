@@ -1,8 +1,6 @@
 """Tests for metrics.py."""
 
-from prometheus_client import REGISTRY
-
-from metrics import _update_prom_cache
+from metrics import REGISTRY, _update_prom_cache
 
 
 def _topic_value(topic: str) -> float | None:

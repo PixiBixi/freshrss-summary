@@ -116,8 +116,8 @@ class TestCache:
 
         c = Cache()
         articles = [
-            {"matched_topics": {"k8s": 5.0, "sre": 3.0}},
-            {"matched_topics": {"terraform": 2.0}},
+            {"score": 8.0, "matched_topics": {"k8s": 5.0, "sre": 3.0}},
+            {"score": 2.0, "matched_topics": {"terraform": 2.0}},
         ]
         c.populate(articles, last_refresh=1000.0, total_fetched=10)
 
@@ -131,8 +131,8 @@ class TestCache:
 
         c = Cache()
         articles = [
-            {"matched_topics": {"k8s": 5.0}},
-            {"matched_topics": {"k8s": 2.0}},
+            {"score": 5.0, "matched_topics": {"k8s": 5.0}},
+            {"score": 2.0, "matched_topics": {"k8s": 2.0}},
         ]
         c.populate(articles, last_refresh=None, total_fetched=2)
         assert c.all_topics == ["k8s"]
@@ -154,5 +154,5 @@ class TestCache:
 
         c = Cache()
         assert c.initialized is False
-        c.populate([{"matched_topics": {}}], last_refresh=1000.0, total_fetched=1)
+        c.populate([{"score": 0.0, "matched_topics": {}}], last_refresh=1000.0, total_fetched=1)
         assert c.initialized is True

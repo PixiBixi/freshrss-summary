@@ -11,7 +11,7 @@ import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import httpx
 import itsdangerous
@@ -25,12 +25,13 @@ from fastapi.responses import (
 )
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import text as sa_text
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
 from auth import (
+    DUMMY_PASSWORD_HASH,
     hash_password,
     init_admin_user,
     is_authenticated,
@@ -70,7 +71,7 @@ from db import (
 )
 from freshrss_client import FreshRSSClient, close_shared_client, get_shared_client
 from logging_config import LOGGING_CONFIG
-from metrics import CONTENT_TYPE_LATEST, _update_prom_cache, generate_latest
+from metrics import CONTENT_TYPE_LATEST, REGISTRY, _update_prom_cache, generate_latest
 from models import ArticleDict
 from refresh_service import Cache, refresh_job, rescore_job
 from scheduler import run_daily_at, run_every
@@ -138,7 +139,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             if last_refresh
             else "never",
         )
-    _update_prom_cache(cache.articles, cache.last_refresh)
 
     bg_tasks: list[asyncio.Task] = []
     interval = int(cfg.get("scheduler", {}).get("interval_minutes", 0))
@@ -294,7 +294,11 @@ async def login(
         )
 
     stored_hash = await get_user_hash(username)
-    if stored_hash and await asyncio.to_thread(verify_password, password, stored_hash):
+    # Unknown users cost one scrypt too, or response time reveals which usernames exist.
+    password_ok = await asyncio.to_thread(
+        verify_password, password, stored_hash or DUMMY_PASSWORD_HASH
+    )
+    if stored_hash and password_ok:
         request.session.clear()
         request.session["authenticated"] = True
         request.session["username"] = username
@@ -379,7 +383,9 @@ async def get_articles(
         articles = list(best.values())
 
     if sort == "score":
-        articles = sorted(articles, key=lambda a: a["score"], reverse=True)
+        # The cache is already score-ordered (see Cache), and filtering keeps the order.
+        if show_read or dedupe:
+            articles = sorted(articles, key=lambda a: a["score"], reverse=True)
     elif sort == "date":
         articles = sorted(articles, key=lambda a: a["published"], reverse=True)
     elif sort == "feed":
@@ -470,8 +476,7 @@ async def mark_unread(req: MarkReadRequest) -> dict[str, Any]:
     await clear_pending_sync(req.article_ids)
 
     restored = await load_articles_by_ids(req.article_ids)
-    restored_ids = {a["id"] for a in restored}
-    cache.articles = [a for a in cache.articles if a["id"] not in restored_ids] + restored
+    cache.restore(restored)
 
     try:
         cfg = get_config()
@@ -521,11 +526,9 @@ async def _do_rescore_from_db() -> None:
 @app.post("/api/refresh", dependencies=[Depends(require_auth)])
 async def refresh() -> dict[str, Any]:
     """Start async refresh. Returns immediately; poll /api/status for progress."""
-    task = _start_in_slot(_do_fetch_and_score)
-    if task is None:
+    if _start_in_slot(_do_fetch_and_score) is None:
         return {"status": "already_loading", "progress": cache.load_progress}
 
-    cache.refresh_task = task
     return {"status": "started"}
 
 
@@ -581,10 +584,8 @@ async def rescore() -> dict[str, Any]:
             status_code=400, detail="Aucun article en DB. Lance d'abord un Rafraîchir."
         )
 
-    task = _start_in_slot(_do_rescore_from_db)
-    if task is None:
+    if _start_in_slot(_do_rescore_from_db) is None:
         return {"status": "already_loading", "progress": cache.load_progress}
-    cache.refresh_task = task
     return {"status": "started"}
 
 
@@ -678,24 +679,22 @@ async def get_scoring() -> dict[str, Any]:
     }
 
 
+class TopicRequest(BaseModel):
+    keywords: list[Annotated[str, Field(max_length=200)]] = Field([], max_length=5000)
+    weight: float = Field(1.0, ge=0, le=100)
+
+
 class ScoringConfigRequest(BaseModel):
-    topics: dict[str, Any]
-    feed_weights: dict[str, float] = {}
+    topics: dict[Annotated[str, Field(min_length=1, max_length=100)], TopicRequest] = Field(
+        max_length=200
+    )
+    feed_weights: dict[str, Annotated[float, Field(ge=0.1, le=10.0)]] = {}
 
 
 @app.put("/api/config/scoring", dependencies=[Depends(require_auth)])
 async def update_scoring(req: ScoringConfigRequest) -> dict[str, str]:
-    """Persist a new scoring config to DB. Takes effect on next refresh or rescore.
-
-    Raises HTTP 422 if any feed_weight value is outside [0.1, 10.0].
-    """
-    for feed, mult in req.feed_weights.items():
-        if not (0.1 <= mult <= 10.0):
-            raise HTTPException(
-                status_code=422,
-                detail=f"feed_weight for '{feed}' must be in [0.1, 10.0], got {mult}",
-            )
-    await set_scoring_config(req.topics)
+    """Persist a new scoring config to DB. Takes effect on next refresh or rescore."""
+    await set_scoring_config({name: topic.model_dump() for name, topic in req.topics.items()})
     await set_feed_weights(req.feed_weights)
     logger.info(
         "Scoring config updated: %d topics, %d feed weights", len(req.topics), len(req.feed_weights)
@@ -779,7 +778,12 @@ async def telegram_webhook(request: Request) -> dict[str, Any]:
     if not secrets.compare_digest(header_secret, tg_cfg.webhook_secret):
         raise HTTPException(status_code=403, detail="Invalid secret")
 
-    body = await request.json()
+    try:
+        body = await request.json()
+    except ValueError:  # empty or malformed: same answer as any body we cannot use
+        return {}
+    if not isinstance(body, dict):
+        return {}
     message = body.get("message") or {}
     # Ignore other chats with 200: Telegram retries on non-2xx.
     if str((message.get("chat") or {}).get("id", "")) != str(tg_cfg.chat_id):
@@ -798,8 +802,10 @@ async def health() -> JSONResponse:
     try:
         async with get_engine().connect() as conn:
             await conn.execute(sa_text("SELECT 1"))
-    except Exception as exc:
-        db_status = f"error: {exc}"
+    except Exception:
+        # Public endpoint: the exception text can carry the database URL.
+        logger.exception("Health check: database unreachable")
+        db_status = "error"
 
     status = "ok" if db_status == "ok" else "degraded"
     payload = {
@@ -820,7 +826,7 @@ async def health() -> JSONResponse:
 async def metrics() -> Response:
     """Prometheus scrape endpoint. Bearer METRICS_TOKEN or session."""
     _update_prom_cache(cache.articles, cache.last_refresh)
-    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+    return Response(generate_latest(REGISTRY), media_type=CONTENT_TYPE_LATEST)
 
 
 # ---------------------------------------------------------------------------

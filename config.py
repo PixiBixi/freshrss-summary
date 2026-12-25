@@ -27,8 +27,6 @@ class _ServerConfig(TypedDict, total=False):
 
 class _SchedulerConfig(TypedDict, total=False):
     interval_minutes: int
-    digest_hour: int
-    timezone: str
 
 
 class _DatabaseConfig(TypedDict, total=False):
@@ -39,11 +37,11 @@ class _TelegramSection(TypedDict, total=False):
     bot_token: str
     chat_id: str
     webhook_secret: str
+    digest_hour: int
 
 
 class _AuthConfig(TypedDict, total=False):
     secret_key: str
-    admin_password: str
 
 
 class _FetchSection(TypedDict, total=False):
@@ -98,10 +96,14 @@ def _raw_config() -> ConfigDict:
     return _raw_cache
 
 
+def _parse_bool(value: str) -> bool:
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
 def session_https_only() -> bool:
     """Whether the session cookie gets the Secure flag (env override, no credentials needed)."""
     if v := os.environ.get("SESSION_HTTPS_ONLY"):
-        return v.strip().lower() in ("1", "true", "yes", "on")
+        return _parse_bool(v)
     return bool(_raw_config().get("server", {}).get("https_only", False))
 
 
@@ -166,7 +168,7 @@ def load_config() -> ConfigDict:
     if v := os.environ.get("PUBLIC_URL"):
         srv["public_url"] = v
     if v := os.environ.get("SESSION_HTTPS_ONLY"):
-        srv["https_only"] = v.strip().lower() in ("1", "true", "yes", "on")
+        srv["https_only"] = _parse_bool(v)
 
     fetch = cfg.setdefault("fetch", {})
     if v := os.environ.get("FETCH_MAX_UNREAD_IDS"):
