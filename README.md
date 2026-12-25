@@ -196,7 +196,7 @@ Sessions are signed with, in order of precedence: `SECRET_KEY`, then `auth.secre
 
 ### Reverse proxy
 
-`X-Forwarded-For` is only trusted from the addresses in `FORWARDED_ALLOW_IPS` (comma-separated IPs or CIDRs, default `127.0.0.1`). Clients cannot spoof their IP to bypass the login rate limit. Behind a proxy such as Traefik on a Docker network, set it to the proxy network CIDR (for example `FORWARDED_ALLOW_IPS=172.18.0.0/16`); left at the default, every request appears to come from the proxy and shares one rate-limit bucket. The Helm chart exposes `app.forwardedAllowIps` (default `*`, safe because the NetworkPolicy only admits the ingress controller).
+`X-Forwarded-For` is only trusted from the addresses in `FORWARDED_ALLOW_IPS` (comma-separated IPs or CIDRs, default `127.0.0.1`). Clients cannot spoof their IP to bypass the login rate limit. Behind a proxy such as Traefik on a Docker network, set it to the proxy network CIDR (for example `FORWARDED_ALLOW_IPS=172.18.0.0/16`); left at the default, every request appears to come from the proxy and shares one rate-limit bucket. The provided `docker-compose.yml` defaults it to `172.16.0.0/12` and sets `SESSION_HTTPS_ONLY=true`. The Helm chart exposes `app.forwardedAllowIps` (default `*`, safe because the NetworkPolicy only admits the ingress controller).
 
 ## Authentication
 
@@ -293,7 +293,7 @@ docker run -p 8123:8123 \
   freshrss-summary
 ```
 
-A `docker-compose.yml` using the published image is provided.
+A `docker-compose.yml` using the published image (pinned version) is provided, meant to run behind Traefik over HTTPS.
 
 ### Helm (Kubernetes)
 
@@ -325,6 +325,10 @@ secret:
 | `secret.secretKey` | Session signing secret - generate with `python3 -c "import secrets; print(secrets.token_hex(32))"` |
 | `secret.databaseUrl` | Optional - override SQLite with MySQL/PostgreSQL URL |
 | `persistence.size` | PVC size for SQLite data (default: `1Gi`) |
+| `image.tag` | Image tag (default: empty, the chart `appVersion`) |
+| `app.sessionHttpsOnly` | `Secure` session cookie (default: `true`, set `false` if served over plain HTTP) |
+| `app.forwardedAllowIps` | Proxies trusted for `X-Forwarded-For` (default: `*`) |
+| `secret.metricsToken` | Optional - bearer token for `/metrics` |
 | `ingress.enabled` | Expose via ingress controller |
 | `networkPolicy.enabled` | Enable NetworkPolicy (default: `true`) |
 | `networkPolicy.dbPort` | Egress port for external DB - `5432` (PG) / `3306` (MySQL) / `0` to disable |
@@ -421,11 +425,11 @@ telegram:
 }
 ```
 
-Returns `503` with `"status": "degraded"` if the DB is unreachable.
+Returns `503` with `"status": "degraded"` if the DB is unreachable. The Helm chart uses it for readiness only, liveness is a TCP check.
 
 ### Prometheus metrics
 
-`GET /metrics` - **authentication required**: a session cookie, or `Authorization: Bearer <METRICS_TOKEN>` when `METRICS_TOKEN` is set (otherwise 401). The Helm `prometheus.io/*` pod annotations cannot send a token: use a ServiceMonitor or a scrape config with `authorization`. Standard Prometheus text format.
+`GET /metrics` - **authentication required**: a session cookie, or `Authorization: Bearer <METRICS_TOKEN>` when `METRICS_TOKEN` is set (otherwise 401). Annotation-based scraping cannot send a token, so the chart sets no `prometheus.io/*` annotations: use a ServiceMonitor or a scrape config with `authorization`. Standard Prometheus text format.
 
 | Metric | Type | Description |
 |--------|------|-------------|

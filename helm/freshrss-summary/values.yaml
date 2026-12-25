@@ -4,7 +4,7 @@ replicaCount: 1
 
 image:
   repository: ghcr.io/pixibixi/freshrss-summary
-  tag: latest
+  tag: ""  # empty = chart appVersion
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -18,10 +18,8 @@ serviceAccount:
   # Override the service account name (defaults to fullname)
   name: ""
 
-podAnnotations:
-  prometheus.io/scrape: "true"
-  prometheus.io/path: /metrics
-  prometheus.io/port: "8123"
+# No prometheus.io/* defaults: /metrics needs a token, see secret.metricsToken.
+podAnnotations: {}
 
 podLabels: {}
 
@@ -35,6 +33,8 @@ app:
   adminUsername: admin
   serverHost: "0.0.0.0"
   serverPort: "8123"
+  # Secure session cookie. Set to false only if the app is reached over plain HTTP.
+  sessionHttpsOnly: true
   # IPs/CIDRs trusted for X-Forwarded-For (login rate limit keys on it). "*" is
   # acceptable here only because networkPolicy limits ingress to the controller.
   # Narrow it to the ingress controller pod CIDR if networkPolicy is disabled.
@@ -55,8 +55,8 @@ secret:
   # Generate with: python3 -c "import secrets; print(secrets.token_hex(32))"
   secretKey: ""
   databaseUrl: ""      # optional
-  # Optional bearer token for /metrics. The prometheus.io/* pod annotations cannot
-  # send it: scrape with a ServiceMonitor or scrape_config using `authorization`.
+  # Optional bearer token for /metrics. Annotation-based scraping cannot send it:
+  # scrape with a ServiceMonitor or scrape_config using `authorization`.
   metricsToken: ""
 
 persistence:
@@ -122,9 +122,9 @@ autoscaling:
   targetCPUUtilizationPercentage: 80
   targetMemoryUtilizationPercentage: 80
 
+# TCP only: /health returns 503 on a database outage, which must not restart the pod.
 livenessProbe:
-  httpGet:
-    path: /health
+  tcpSocket:
     port: http
   initialDelaySeconds: 15
   periodSeconds: 30

@@ -59,6 +59,8 @@ spec:
               value: {{ .Values.app.serverHost | quote }}
             - name: SERVER_PORT
               value: {{ .Values.app.serverPort | quote }}
+            - name: SESSION_HTTPS_ONLY
+              value: {{ .Values.app.sessionHttpsOnly | quote }}
             - name: FORWARDED_ALLOW_IPS
               value: {{ .Values.app.forwardedAllowIps | quote }}
             - name: ADMIN_USERNAME
