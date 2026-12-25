@@ -603,7 +603,7 @@ const I18N = {
 function t(key, vars = {}) {
   const dict = I18N[state?.lang] || I18N.fr;
   let s = dict[key] ?? I18N.fr[key] ?? key;
-  for (const [k, v] of Object.entries(vars)) s = s.replace(`{${k}}`, v);
+  for (const [k, v] of Object.entries(vars)) s = s.replace(`{${k}}`, () => v);
   return s;
 }
 

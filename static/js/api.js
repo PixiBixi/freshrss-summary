@@ -32,7 +32,7 @@ function postMarkUnread(ids) { return apiJson('/api/mark-unread', { json: { arti
 
 function fetchStatus(opts) { return apiJson('/api/status', opts); }
 
-function fetchMe() {
+function applyAuthState() {
   state.authenticated = !!window._AUTH;
   document.documentElement.classList.toggle('auth', state.authenticated);
 }
@@ -235,7 +235,6 @@ function triggerRefresh() {
   const freshMap = new Map();
   let buffer = [];
   let renderTimer = null;
-  let isIncremental = false;
   let pct = 8;
 
   function closeStream() {
@@ -263,22 +262,12 @@ function triggerRefresh() {
     for (const a of buffer) freshMap.set(a.id, a);
     buffer = [];
 
-    if (isFinal) {
-      if (isIncremental) {
-        // Merge: removed articles already dropped by 'removed' event handler
-        const existingIds = new Set(state.articles.map(a => a.id));
-        const toAdd = [...freshMap.values()].filter(a => !existingIds.has(a.id));
-        state.articles = [...state.articles, ...toAdd];
-      } else {
-        state.articles = [...freshMap.values()];
-      }
-      state.everLoaded = true;
-    } else {
-      const existingIds = new Set(state.articles.map(a => a.id));
-      const toAdd = [...freshMap.values()].filter(a => !existingIds.has(a.id));
-      if (!toAdd.length) return;
-      state.articles = [...state.articles, ...toAdd];
-    }
+    // Refresh is incremental: 'removed' already dropped rows, so only new ones are appended.
+    const existingIds = new Set(state.articles.map(a => a.id));
+    const toAdd = [...freshMap.values()].filter(a => !existingIds.has(a.id));
+    if (isFinal) state.everLoaded = true;
+    else if (!toAdd.length) return;
+    state.articles = [...state.articles, ...toAdd];
     renderMain(); renderSidebar();
   }
 
@@ -302,7 +291,6 @@ function triggerRefresh() {
         if (!renderTimer) renderTimer = setTimeout(() => flushBuffer(false), 400);
         break;
       case 'done':
-        isIncremental = !!event.incremental;
         if (renderTimer) { clearTimeout(renderTimer); renderTimer = null; }
         flushBuffer(true);
         closeStream();
@@ -337,16 +325,16 @@ function triggerRescore() {
 
 async function _doRescore() {
   if (!_requireAuth()) return;
-  setRescoreBtnLoading(true); showToast(t('toast.rescoring')); progress(15);
+  showToast(t('toast.rescoring')); progress(15);
   try {
     const json = await apiJson('/api/rescore', { method: 'POST' });
-    if (json.status === 'already_loading') { toastError(t('toast.alreadyLoading')); setRescoreBtnLoading(false); progress(100); return; }
+    if (json.status === 'already_loading') { toastError(t('toast.alreadyLoading')); progress(100); return; }
     startRescorePolling();
-  } catch (e) { _reportError(e); setRescoreBtnLoading(false); progress(100); }
+  } catch (e) { _reportError(e); progress(100); }
 }
 
 // Status polling: ticks never overlap, and a failed status is not a finished load.
-function _startStatusPolling(setLoading, okMsg) {
+function _startStatusPolling(okMsg, setLoading = () => {}) {
   if (state.pollInterval) return;
   let busy = false, failures = 0;
   state.pollInterval = setInterval(async () => {
@@ -369,11 +357,11 @@ function _startStatusPolling(setLoading, okMsg) {
 }
 
 function startRescorePolling() {
-  _startStatusPolling(setRescoreBtnLoading, s => t('toast.rescored', { n: s.article_count }));
+  _startStatusPolling(s => t('toast.rescored', { n: s.article_count }));
 }
 
 function startPolling() {
-  _startStatusPolling(setRefreshBtnLoading, s => t('toast.relevant', { n: s.article_count }));
+  _startStatusPolling(s => t('toast.relevant', { n: s.article_count }), setRefreshBtnLoading);
 }
 
 function stopPolling() {

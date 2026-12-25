@@ -29,7 +29,7 @@ let state = {
   pin: lsGet('freshrss-pin', '1') === '1',
   collapse: lsGet('freshrss-collapse', '0') === '1',
   side: false, menu: false, rescoreArm: false,
-  syncing: false, rescoring: false, pollInterval: null,
+  syncing: false, pollInterval: null,
   lastRefresh: null, syncError: null, allTopics: [],
   snoozes: new Map(),
   autoRead: lsGet('freshrss-autoread', '1') === '1',

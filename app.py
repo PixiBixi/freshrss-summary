@@ -23,7 +23,6 @@ from fastapi.responses import (
     Response,
     StreamingResponse,
 )
-from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 from sqlalchemy import text as sa_text
@@ -76,6 +75,7 @@ from models import ArticleDict
 from refresh_service import Cache, refresh_job, rescore_job
 from scheduler import run_daily_at, run_every
 from scorer import DEFAULT_TOPICS, _strip_html
+from static_assets import VersionedStaticFiles, static_version
 from telegram_digest import (
     TelegramConfig,
     check_trending,
@@ -190,8 +190,10 @@ class _SessionMiddleware(SessionMiddleware):
 app = FastAPI(title="FreshRSS Summary", lifespan=lifespan)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(_SessionMiddleware)
-app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
+_STATIC_DIR = Path(__file__).parent / "static"
+app.mount("/static", VersionedStaticFiles(directory=str(_STATIC_DIR)), name="static")
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+templates.env.globals["static_version"] = static_version(_STATIC_DIR)
 
 
 # ---------------------------------------------------------------------------

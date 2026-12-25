@@ -56,8 +56,6 @@ function openUrl(u) {
 // ── Button loading states ──────────────────────────────────────────────
 function setRefreshBtnLoading(on) { state.syncing = on; renderToolbar(); }
 
-function setRescoreBtnLoading(on) { state.rescoring = on; }
-
 // ── View, filters, display ─────────────────────────────────────────────
 function _resetListScroll() { const l = byId('list'); l.scrollTop = 0; _lastListTop = 0; }
 
@@ -764,7 +762,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initSwipe(byId('list'));
   _syncThemeColor();
 
-  fetchMe();
+  applyAuthState();
   applyI18n();
   fetchSnoozes();
 
