@@ -1,6 +1,12 @@
 # Changelog
 
 - - -
+## [v1.13.30](https://github.com/PixiBixi/freshrss-summary/compare/73eb4f6ffe3127242935ec4990d63c43d30c1a24..v1.13.30) - 2026-12-29
+#### Bug Fixes
+- (**deps**) update dependency fastapi to v0.170.1 (#189) - ([73eb4f6](https://github.com/PixiBixi/freshrss-summary/commit/73eb4f6ffe3127242935ec4990d63c43d30c1a24)) - renovate[bot]
+
+- - -
+
 ## [v1.13.29](https://github.com/PixiBixi/freshrss-summary/compare/ddae2ccdd03fc98b0fe11c2a89489dccab3ffc62..v1.13.29) - 2026-12-28
 #### Bug Fixes
 - (**deps**) update dependency fastapi to v0.169.1 (#188) - ([ddae2cc](https://github.com/PixiBixi/freshrss-summary/commit/ddae2ccdd03fc98b0fe11c2a89489dccab3ffc62)) - renovate[bot]
